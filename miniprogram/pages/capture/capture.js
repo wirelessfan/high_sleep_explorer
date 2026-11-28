@@ -13,6 +13,9 @@ Page({
     previewPath: '',
     usedToday: null,
     loadError: '',
+    // 网站入口：个人主体小程序不支持 web-view 且域名未备案，只能引导浏览器打开
+    siteUrl: config.BASE_URL,
+    siteUrlShort: config.BASE_URL.replace(/^https?:\/\//, '').split('/')[0],
   },
 
   onShow() {
@@ -159,5 +162,28 @@ Page({
 
   goList() {
     wx.switchTab({ url: '/pages/list/list' });
+  },
+
+  // 网站做题入口：复制网址并弹窗指引（小程序内无法直接打开外部网页）
+  openSite() {
+    const url = this.data.siteUrl;
+    wx.setClipboardData({
+      data: url,
+      success: () => {
+        wx.showModal({
+          title: '网址已复制',
+          content: `${url}\n\n打开手机浏览器，粘贴并访问即可进入做题模式；用与小程序相同的账号登录，拍照录的错题两边互通。`,
+          confirmText: '知道了',
+          showCancel: false,
+        });
+      },
+      fail: () => {
+        wx.showModal({
+          title: '复制失败',
+          content: `请手动记下网址并到浏览器打开：\n${url}`,
+          showCancel: false,
+        });
+      },
+    });
   },
 });

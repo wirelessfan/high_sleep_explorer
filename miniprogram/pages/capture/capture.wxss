@@ -77,3 +77,24 @@
 .links .btn-ghost {
   flex: 1;
 }
+
+.site-entry {
+  border: 1rpx solid #dbe4f8;
+  background: #f7f9ff;
+}
+
+.site-title {
+  font-size: 30rpx;
+  font-weight: 700;
+  color: #1d4ed8;
+}
+
+.site-hint {
+  margin-top: 10rpx;
+  line-height: 1.7;
+}
+
+.site-btn {
+  margin-top: 20rpx;
+  font-size: 28rpx;
+}

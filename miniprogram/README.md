@@ -12,6 +12,8 @@ miniprogram/
   utils/api.js         # 请求封装：Bearer token、401 自动跳登录、base64 读文件、压缩
   pages/login/         # 网站账号密码登录（POST /session/login，token 存 7 天）
   pages/capture/       # 拍照录入：学科/章节、提示词(note)、压缩到 6MB 内秒传
+                         #   底部「🌐 打开网站做题」入口：复制网址并弹窗指引到浏览器打开
+                         #   （个人主体小程序不支持 web-view，且 sslip.io 无法备案，故不能内嵌网页）
   pages/jobs/          # 审核任务列表：6 秒轮询 processing 任务，终态提醒
   pages/result/        # 识别结果：原图预览；manual_review 可编辑题干/选项/答案后入库
   pages/list/          # 错题本：分组概览 + 待复核题目列表，下拉刷新

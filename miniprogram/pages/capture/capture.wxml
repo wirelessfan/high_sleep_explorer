@@ -37,3 +37,9 @@
   <button class="btn-ghost" bindtap="goJobs">查看审核任务</button>
   <button class="btn-ghost" bindtap="goList">错题本</button>
 </view>
+
+<view class="card site-entry">
+  <view class="site-title">🌐 打开网站做题</view>
+  <view class="muted site-hint">拍照录入在这里，做题练习在网站：同一账号登录，错题两边互通。点击复制网址，粘贴到手机浏览器打开即可。</view>
+  <button class="btn-primary site-btn" bindtap="openSite">复制网站网址（{{siteUrlShort}}…）</button>
+</view>
