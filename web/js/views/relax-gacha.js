@@ -22,15 +22,26 @@ const HISTORY_LIMIT = 30;
 /* 实体奖励券：仅作“心愿券”记录，真实奖品由爸爸妈妈线下决定与兑现。
  * 单抽掉率 6%，十连按 10 次独立判定；抽到后在“我的实体券”里可标记已兑换。 */
 const PRIZE_DROP_RATE = 0.06;
+export const PRIZE_CATEGORIES = ['全部', '冰淇淋', '水果', '零食', '饮品甜品', '大餐心愿'];
 export const PHYSICAL_PRIZES = [
-  { id: 'p-mai-dong', name: '脉动饮料', emoji: '🥤', rarity: 'N', weight: 20, note: '运动完来一瓶，补充能量' },
-  { id: 'p-an-mu-xi', name: '安慕希牛奶', emoji: '🥛', rarity: 'N', weight: 20, note: '早餐好搭档' },
-  { id: 'p-tang-hu-lu', name: '糖葫芦一串', emoji: '🍡', rarity: 'N', weight: 18, note: '酸酸甜甜的童年味道' },
-  { id: 'p-hershey', name: '好时巧克力', emoji: '🍫', rarity: 'R', weight: 12, note: '小小一块，甜到心里' },
-  { id: 'p-ferrero', name: '费列罗巧克力', emoji: '🍬', rarity: 'R', weight: 10, note: '金灿灿的，舍不得吃' },
-  { id: 'p-kao-yu', name: '烤鱼套餐', emoji: '🐟', rarity: 'SR', weight: 8, note: '今晚加个鸡腿……哦不，加条鱼' },
-  { id: 'p-hai-di-lao', name: '海底捞火锅', emoji: '🍲', rarity: 'SR', weight: 7, note: '热气腾腾，全家人一起涮' },
-  { id: 'p-mystery', name: '神秘心愿', emoji: '🌟', rarity: 'SSR', weight: 5, note: '抽中了，告诉爸爸妈妈你的心愿吧' },
+  { id: 'p-madieer', name: '马迭尔', emoji: '🍦', rarity: 'N', category: '冰淇淋', image: '/assets/prizes/p-madieer.jpg', weight: 10, note: '奶香浓郁，冰凉一口超解压' },
+  { id: 'p-baxi', name: '八喜', emoji: '🍨', rarity: 'N', category: '冰淇淋', image: '/assets/prizes/p-baxi.jpg', weight: 10, note: '纯正鲜奶冰淇淋，香草巧克力任你挑' },
+  { id: 'p-haagen-dazs', name: '哈根达斯', emoji: '🍨', rarity: 'R', category: '冰淇淋', image: '/assets/prizes/p-haagen-dazs.jpg', weight: 8, note: '绵密丝滑，犒劳努力学习的自己' },
+  { id: 'p-grape', name: '葡萄', emoji: '🍇', rarity: 'N', category: '水果', image: '/assets/prizes/p-grape.jpg', weight: 10, note: '一颗颗剥着吃，清甜多汁' },
+  { id: 'p-chouju', name: '丑橘', emoji: '🍊', rarity: 'N', category: '水果', image: '/assets/prizes/p-chouju.jpg', weight: 10, note: '虽然长得憨厚，果肉却超甜' },
+  { id: 'p-pomelo', name: '柚子', emoji: '🍈', rarity: 'N', category: '水果', image: '/assets/prizes/p-pomelo.jpg', weight: 10, note: '清香饱满，维 C 满满一大碗' },
+  { id: 'p-durian', name: '榴莲', emoji: '🥭', rarity: 'R', category: '水果', image: '/assets/prizes/p-durian.jpg', weight: 8, note: '软糯香甜，水果界的小奢华' },
+  { id: 'p-seaweed', name: '海苔', emoji: '🍙', rarity: 'N', category: '零食', image: '/assets/prizes/p-seaweed.jpg', weight: 10, note: '咔嚓咔嚓脆，写作业小零嘴' },
+  { id: 'p-biscuit', name: '饼干', emoji: '🍪', rarity: 'N', category: '零食', image: '/assets/prizes/p-biscuit.jpg', weight: 10, note: '香酥小饼干，配牛奶刚刚好' },
+  { id: 'p-snacks', name: '其他零食', emoji: '🍿', rarity: 'N', category: '零食', image: '/assets/prizes/p-snacks.jpg', weight: 10, note: '任选一款喜欢的小零食带回家' },
+  { id: 'p-mai-dong', name: '脉动饮料', emoji: '🥤', rarity: 'N', category: '饮品甜品', image: '/assets/prizes/p-mai-dong.jpg', weight: 11, note: '运动完来一瓶，补充能量' },
+  { id: 'p-an-mu-xi', name: '安慕希牛奶', emoji: '🥛', rarity: 'N', category: '饮品甜品', image: '/assets/prizes/p-an-mu-xi.jpg', weight: 11, note: '早餐好搭档' },
+  { id: 'p-tang-hu-lu', name: '糖葫芦一串', emoji: '🍡', rarity: 'N', category: '饮品甜品', image: '/assets/prizes/p-tang-hu-lu.jpg', weight: 10, note: '酸酸甜甜的童年味道' },
+  { id: 'p-hershey', name: '好时巧克力', emoji: '🍫', rarity: 'R', category: '饮品甜品', image: '/assets/prizes/p-hershey.jpg', weight: 8, note: '小小一块，甜到心里' },
+  { id: 'p-ferrero', name: '费列罗巧克力', emoji: '🍬', rarity: 'R', category: '饮品甜品', image: '/assets/prizes/p-ferrero.jpg', weight: 8, note: '金灿灿的，舍不得吃' },
+  { id: 'p-kao-yu', name: '烤鱼套餐', emoji: '🐟', rarity: 'SR', category: '大餐心愿', image: '/assets/prizes/p-kao-yu.jpg', weight: 6, note: '今晚加个鸡腿……哦不，加条鱼' },
+  { id: 'p-hai-di-lao', name: '海底捞火锅', emoji: '🍲', rarity: 'SR', category: '大餐心愿', image: '/assets/prizes/p-hai-di-lao.jpg', weight: 5, note: '热气腾腾，全家人一起涮' },
+  { id: 'p-mystery', name: '神秘心愿', emoji: '🌟', rarity: 'SSR', category: '大餐心愿', image: '', weight: 4, note: '抽中了，告诉爸爸妈妈你的心愿吧' },
 ];
 const PRIZE_BY_ID = {};
 PHYSICAL_PRIZES.forEach((p) => { PRIZE_BY_ID[p.id] = p; });
@@ -186,7 +197,7 @@ export function awardPhysicalPrize(who, prize) {
   state.prizes[prize.id] = (state.prizes[prize.id] || 0) + 1;
   state.prizeHistory.unshift({
     id: prize.id, name: prize.name, emoji: prize.emoji,
-    rarity: prize.rarity, isNew: first, at,
+    rarity: prize.rarity, category: prize.category || '', image: prize.image || '', isNew: first, at,
   });
   state.prizeHistory = state.prizeHistory.slice(0, HISTORY_LIMIT);
   try { localStorage.setItem(stateKey(who), JSON.stringify(state)); } catch { /* 隐私模式忽略 */ }
@@ -222,7 +233,7 @@ function draw(state, count, prizeRate = PRIZE_DROP_RATE, mult = 1) {
       prizes.push({ ...prize, isNew: first, at });
       state.prizeHistory.unshift({
         id: prize.id, name: prize.name, emoji: prize.emoji,
-        rarity: prize.rarity, isNew: first, at,
+        rarity: prize.rarity, category: prize.category || '', image: prize.image || '', isNew: first, at,
       });
     }
   }
@@ -250,10 +261,19 @@ function prizeTile(prize, { locked = false, count = 0, pop = false } = {}) {
   const cls = ['pg-tile', `rar-${prize.rarity}`];
   if (locked) cls.push('locked');
   if (pop) cls.push('pop');
+  const visual = prize.image
+    ? el('div', { class: 'pg-img-wrap' }, [
+        el('img', { class: 'pg-img', src: prize.image, alt: prize.name, loading: 'lazy' }),
+        el('span', { class: `pg-rar rg-rar rar-${prize.rarity}`, text: prize.rarity }),
+      ])
+    : el('div', { class: 'pg-emoji-wrap' }, [
+        el('div', { class: 'pg-emoji', text: prize.emoji }),
+        el('span', { class: `pg-rar rg-rar rar-${prize.rarity}`, text: prize.rarity }),
+      ]);
   return el('div', { class: cls.join(' ') }, [
-    el('div', { class: 'pg-emoji', text: locked ? '🎁' : prize.emoji }),
-    el('div', { class: 'pg-name', text: locked ? '还没抽到' : prize.name }),
-    locked ? null : el('div', { class: 'pg-count', text: `×${count}` }),
+    visual,
+    el('div', { class: 'pg-name', text: prize.name }),
+    el('div', { class: 'pg-count', text: locked ? '未获得' : `×${count}` }),
   ]);
 }
 
@@ -266,6 +286,7 @@ export async function renderRelaxGacha(view) {
   let drawing = false;
   let ledger = [];        // 服务端台账（含核销状态）；拉取失败时退回本机记录
   let ledgerReady = false;
+  let prizeCategory = '全部';
 
   /* 服务端存档优先：清缓存/换设备不丢收集进度；服务端还没有时回填本机存档。 */
   async function syncServerState() {
@@ -383,13 +404,38 @@ export async function renderRelaxGacha(view) {
       el('h3', { text: '实体奖励' }),
       el('span', { class: 'hint', text: `已获得 ${prizeOwned}/${PHYSICAL_PRIZES.length}` }),
     ]));
+    const prizeTabs = el('div', { class: 'pg-tabs' });
     const prizeGrid = el('div', { class: 'pg-grid' });
-    PHYSICAL_PRIZES.forEach((p) => {
-      const count = state.prizes[p.id] || 0;
-      const tile = prizeTile(p, { locked: !count, count });
-      tile.addEventListener('click', () => showPrizeDetail(p, count));
-      prizeGrid.appendChild(tile);
+    function renderPrizeCatalog() {
+      prizeTabs.querySelectorAll('.pg-tab').forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.cat === prizeCategory);
+      });
+      prizeGrid.innerHTML = '';
+      const list = prizeCategory === '全部'
+        ? PHYSICAL_PRIZES
+        : PHYSICAL_PRIZES.filter((p) => p.category === prizeCategory);
+      list.forEach((p) => {
+        const count = state.prizes[p.id] || 0;
+        const tile = prizeTile(p, { locked: !count, count });
+        tile.addEventListener('click', () => showPrizeDetail(p, count));
+        prizeGrid.appendChild(tile);
+      });
+    }
+    PRIZE_CATEGORIES.forEach((cat) => {
+      const btn = el('button', {
+        class: `pg-tab${cat === prizeCategory ? ' active' : ''}`,
+        text: cat,
+        onclick: () => {
+          if (prizeCategory === cat) return;
+          prizeCategory = cat;
+          renderPrizeCatalog();
+        },
+      });
+      btn.dataset.cat = cat;
+      prizeTabs.appendChild(btn);
     });
+    renderPrizeCatalog();
+    root.appendChild(prizeTabs);
     root.appendChild(prizeGrid);
 
     /* ---- 我的实体券（获得记录） ---- */
@@ -399,7 +445,7 @@ export async function renderRelaxGacha(view) {
     ]));
     const prizePanel = el('section', { class: 'panel', style: 'padding:6px 13px' });
     const emptyHint = () => prizePanel.appendChild(el('div', { class: 'hint', style: 'padding:10px 0',
-      text: '还没抽到实体券。抽卡时有机会爆出饮料、零食或大餐券。' }));
+      text: '还没抽到实体券。抽卡时有机会爆出冰淇淋、水果、零食、饮品或大餐券。' }));
     if (!ledgerReady && !state.prizeHistory.length) {
       emptyHint();
     } else {
@@ -409,13 +455,17 @@ export async function renderRelaxGacha(view) {
         const time = new Date(h.created_at || h.at);
         const label = Number.isNaN(time.getTime()) ? '' :
           time.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
+        const imgSrc = h.image || PRIZE_BY_ID[h.prize_id || h.id]?.image || '';
+        const thumb = imgSrc
+          ? el('img', { class: 'rg-hist-img', src: imgSrc, alt: h.name || '实体券', loading: 'lazy' })
+          : el('span', { class: 'e', text: h.emoji || '🎁' });
         const statusTag = h.status === 'redeemed'
           ? el('span', { class: 'rg-new-inline', style: 'color:#059669', text: '已兑现 ✓' })
           : h.status === 'spent'
             ? el('span', { class: 'rg-new-inline', style: 'color:#a3928a', text: '已合成' })
             : null;
         prizePanel.appendChild(el('div', { class: 'rg-hist' }, [
-          el('span', { class: 'e', text: h.emoji || '🎁' }),
+          thumb,
           el('span', { text: h.name || '实体券' }),
           el('span', { class: `rg-rar rar-${h.rarity || 'N'}`, text: h.rarity || 'N' }),
           h.isNew ? el('span', { class: 'rg-new-inline', text: 'NEW' }) : null,
@@ -456,7 +506,7 @@ export async function renderRelaxGacha(view) {
     root.appendChild(el('section', { class: 'panel', style: 'padding:13px;margin-top:18px' }, [
       el('div', { style: 'font-size:12px;font-weight:800;margin-bottom:6px', text: '玩法说明' }),
       el('div', { class: 'hint', style: 'line-height:1.8', text: '概率：N 55% · R 30% · SR 12% · SSR 3%。连续 10 抽没出 R 及以上，下一抽保底 R；连续 40 抽没出 SR 及以上，下一抽保底 SR。学习加成越高，R/SR/SSR 权重越大。' }),
-      el('div', { class: 'hint', style: 'line-height:1.8;margin-top:4px', text: '每抽基础 6% 机会爆出「实体奖励券」（脉动、牛奶、糖葫芦、巧克力、烤鱼套餐、海底捞火锅、神秘心愿），并随上方的学习加成提高，最高 30%。SR/SSR 大餐券每天首张保真，同日再出的会自动换成 R 级小奖券，大餐节奏可控。它只是一张心愿记录，真实奖品由爸爸妈妈决定和兑现，不涉及任何付款。' }),
+      el('div', { class: 'hint', style: 'line-height:1.8;margin-top:4px', text: '每抽基础 6% 机会爆出「实体奖励券」（涵盖冰淇淋、水果、零食、饮品甜品、大餐心愿等 18 款，如马迭尔、哈根达斯、葡萄、榴莲、海苔、脉动、巧克力、烤鱼、海底捞、神秘心愿），并随上方的学习加成提高，最高 30%。SR/SSR 大餐券每天首张保真，同日再出的会自动换成 R 级小奖券，大餐节奏可控。它只是一张心愿记录，真实奖品由爸爸妈妈决定和兑现，不涉及任何付款。' }),
       el('div', { class: 'hint', style: 'line-height:1.8;margin-top:4px', text: '每天有抽奖次数：平日 10 次，疯狂星期六、周日和节假日 20 次；当日学习积分每 10 分再送 1 次。次数由服务端记录，换设备或清缓存也不会重置。' }),
       el('div', { class: 'hint', style: 'line-height:1.8;margin-top:4px', text: '「实体奖抽卡」是独立机会：周一/三/五/日各免费 1 次，当日学习积分满 100 分再 +1 次，必出一张实体券，不占用上面的抽卡次数。学习加成越高，越容易抽到稀有券。' }),
       el('div', { class: 'hint', style: 'line-height:1.8;margin-top:4px', text: '这里没有真实货币、不影响学习积分。收集进度和实体券台账都同步到服务端：清缓存、换设备都不会丢，爸爸妈妈核销后会显示「已兑现」。' }),
@@ -505,7 +555,7 @@ export async function renderRelaxGacha(view) {
       state.prizes[prize.id] = (state.prizes[prize.id] || 0) + 1;
       state.prizeHistory.unshift({
         id: prize.id, name: prize.name, emoji: prize.emoji,
-        rarity: prize.rarity, isNew: first, at,
+        rarity: prize.rarity, category: prize.category || '', image: prize.image || '', isNew: first, at,
       });
       state.prizeHistory = state.prizeHistory.slice(0, HISTORY_LIMIT);
       saveAndSync([{ id: prize.id, at }]);
@@ -593,10 +643,17 @@ export async function renderRelaxGacha(view) {
       : [];
     const canExchange = !!(rule && heldFeed.length >= rule.cost);
 
+    const visual = p.image
+      ? el('img', { class: `pg-detail-img${count ? '' : ' locked'}`, src: p.image, alt: p.name })
+      : el('div', { style: 'font-size:56px;line-height:1.3', text: p.emoji });
+
     const body = [
-      el('div', { style: 'font-size:56px;line-height:1.3', text: count ? p.emoji : '🎁' }),
+      visual,
       el('div', { style: 'font-size:15px;font-weight:800;margin-top:4px', text: p.name }),
-      el('span', { class: `rg-rar rar-${p.rarity}`, style: 'margin-top:8px', text: `${p.rarity} · ${RARITY_LABEL[p.rarity]}` }),
+      el('div', { class: 'pg-detail-tags' }, [
+        p.category ? el('span', { class: 'pg-cat-tag', text: p.category }) : null,
+        el('span', { class: `rg-rar rar-${p.rarity}`, text: `${p.rarity} · ${RARITY_LABEL[p.rarity]}` }),
+      ]),
       el('div', { style: 'font-size:12.5px;color:#6b5b52;line-height:1.8;margin-top:12px', text: p.note }),
     ];
     if (!count) {

@@ -347,14 +347,24 @@ def claim_lab_bonus(user: sqlite3.Row = Depends(current_user)):
 
 # 服务端持有的实体奖品注册表：台账内容以这里为准，不信任客户端字符串。
 PRIZE_REGISTRY = {
-    "p-mai-dong":   {"name": "脉动饮料", "emoji": "🥤", "rarity": "N"},
-    "p-an-mu-xi":   {"name": "安慕希牛奶", "emoji": "🥛", "rarity": "N"},
-    "p-tang-hu-lu": {"name": "糖葫芦一串", "emoji": "🍡", "rarity": "N"},
-    "p-hershey":    {"name": "好时巧克力", "emoji": "🍫", "rarity": "R"},
-    "p-ferrero":    {"name": "费列罗巧克力", "emoji": "🍬", "rarity": "R"},
-    "p-kao-yu":     {"name": "烤鱼套餐", "emoji": "🐟", "rarity": "SR"},
-    "p-hai-di-lao": {"name": "海底捞火锅", "emoji": "🍲", "rarity": "SR"},
-    "p-mystery":    {"name": "神秘心愿", "emoji": "🌟", "rarity": "SSR"},
+    "p-mai-dong":    {"name": "脉动饮料", "emoji": "🥤", "rarity": "N", "category": "饮品甜品", "image": "/assets/prizes/p-mai-dong.jpg"},
+    "p-an-mu-xi":    {"name": "安慕希牛奶", "emoji": "🥛", "rarity": "N", "category": "饮品甜品", "image": "/assets/prizes/p-an-mu-xi.jpg"},
+    "p-tang-hu-lu":  {"name": "糖葫芦一串", "emoji": "🍡", "rarity": "N", "category": "饮品甜品", "image": "/assets/prizes/p-tang-hu-lu.jpg"},
+    "p-hershey":     {"name": "好时巧克力", "emoji": "🍫", "rarity": "R", "category": "饮品甜品", "image": "/assets/prizes/p-hershey.jpg"},
+    "p-ferrero":     {"name": "费列罗巧克力", "emoji": "🍬", "rarity": "R", "category": "饮品甜品", "image": "/assets/prizes/p-ferrero.jpg"},
+    "p-kao-yu":      {"name": "烤鱼套餐", "emoji": "🐟", "rarity": "SR", "category": "大餐心愿", "image": "/assets/prizes/p-kao-yu.jpg"},
+    "p-hai-di-lao":  {"name": "海底捞火锅", "emoji": "🍲", "rarity": "SR", "category": "大餐心愿", "image": "/assets/prizes/p-hai-di-lao.jpg"},
+    "p-mystery":     {"name": "神秘心愿", "emoji": "🌟", "rarity": "SSR", "category": "大餐心愿", "image": ""},
+    "p-madieer":     {"name": "马迭尔", "emoji": "🍦", "rarity": "N", "category": "冰淇淋", "image": "/assets/prizes/p-madieer.jpg"},
+    "p-baxi":        {"name": "八喜", "emoji": "🍨", "rarity": "N", "category": "冰淇淋", "image": "/assets/prizes/p-baxi.jpg"},
+    "p-haagen-dazs": {"name": "哈根达斯", "emoji": "🍨", "rarity": "R", "category": "冰淇淋", "image": "/assets/prizes/p-haagen-dazs.jpg"},
+    "p-grape":       {"name": "葡萄", "emoji": "🍇", "rarity": "N", "category": "水果", "image": "/assets/prizes/p-grape.jpg"},
+    "p-chouju":      {"name": "丑橘", "emoji": "🍊", "rarity": "N", "category": "水果", "image": "/assets/prizes/p-chouju.jpg"},
+    "p-durian":      {"name": "榴莲", "emoji": "🥭", "rarity": "R", "category": "水果", "image": "/assets/prizes/p-durian.jpg"},
+    "p-pomelo":      {"name": "柚子", "emoji": "🍈", "rarity": "N", "category": "水果", "image": "/assets/prizes/p-pomelo.jpg"},
+    "p-seaweed":     {"name": "海苔", "emoji": "🍙", "rarity": "N", "category": "零食", "image": "/assets/prizes/p-seaweed.jpg"},
+    "p-biscuit":     {"name": "饼干", "emoji": "🍪", "rarity": "N", "category": "零食", "image": "/assets/prizes/p-biscuit.jpg"},
+    "p-snacks":      {"name": "其他零食", "emoji": "🍿", "rarity": "N", "category": "零食", "image": "/assets/prizes/p-snacks.jpg"},
 }
 
 # 合成阶梯：3 张 N 券换 1 张自选 R 券；2 张 R 券换 1 张自选 SR 券。
@@ -392,13 +402,15 @@ def _now_iso() -> str:
 
 def _ledger_row(row: sqlite3.Row) -> dict:
     prize = PRIZE_REGISTRY.get(row["prize_id"], {
-        "name": "未知奖励", "emoji": "🎁", "rarity": "N"})
+        "name": "未知奖励", "emoji": "🎁", "rarity": "N", "category": "", "image": ""})
     return {
         "id": row["id"],
         "prize_id": row["prize_id"],
         "name": prize["name"],
         "emoji": prize["emoji"],
         "rarity": prize["rarity"],
+        "category": prize.get("category", ""),
+        "image": prize.get("image", ""),
         "status": row["status"],
         "created_at": row["created_at"],
         "redeemed_at": row["redeemed_at"],

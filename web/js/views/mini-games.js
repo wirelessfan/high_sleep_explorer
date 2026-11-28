@@ -251,7 +251,13 @@ export async function renderMiniGames(view) {
     if (gold && prizes.length) {
       children.push(el('div', { class: 'pg-drop-banner', style: 'margin-top:14px' }, [
         el('div', { class: 'pg-drop-title', text: '🎉 附赠实体奖券！' }),
-        el('div', { class: 'pg-drop-sub', text: `${prizes.map((p) => `${p.emoji} ${p.name}`).join(' · ')} · 已存入抽卡站` }),
+        el('div', { class: 'pg-mini-list' }, prizes.map((p) => el('div', { class: 'pg-mini-item' }, [
+          p.image
+            ? el('img', { class: 'pg-mini-img', src: p.image, alt: p.name })
+            : el('span', { class: 'pg-mini-emoji', text: p.emoji || '🎁' }),
+          el('span', { class: 'pg-mini-name', text: p.name }),
+        ]))),
+        el('div', { class: 'pg-drop-sub', text: '已存入抽卡站' }),
         el('div', { class: 'pg-drop-note', text: '快去「动物抽卡站」查看，找爸爸妈妈兑换' }),
       ]));
     }
@@ -477,7 +483,15 @@ export async function renderMiniGames(view) {
     if (prize) {
       children.push(el('div', { class: 'pg-drop-banner', style: 'margin-top:12px' }, [
         el('div', { class: 'pg-drop-title', text: '🎉 大奖触发实体抽奖！' }),
-        el('div', { class: 'pg-drop-sub', text: `${prize.emoji} ${prize.name} · 已存入抽卡站` }),
+        el('div', { class: 'pg-mini-list' }, [
+          el('div', { class: 'pg-mini-item' }, [
+            prize.image
+              ? el('img', { class: 'pg-mini-img', src: prize.image, alt: prize.name })
+              : el('span', { class: 'pg-mini-emoji', text: prize.emoji || '🎁' }),
+            el('span', { class: 'pg-mini-name', text: prize.name }),
+          ]),
+        ]),
+        el('div', { class: 'pg-drop-sub', text: '已存入抽卡站' }),
         el('div', { class: 'pg-drop-note', text: '快去「动物抽卡站」查看，找爸爸妈妈兑换' }),
       ]));
     }

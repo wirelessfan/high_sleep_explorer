@@ -332,3 +332,71 @@ def test_ledger_idempotent_redeem_and_exchange(account):
     all_items = client.get('/api/v1/relax/ledger/all', headers=admin).json()['items']
     assert len(all_items) == len(items)
     assert 'nickname' in all_items[0]
+
+
+def test_new_prize_registry_and_assets_exist():
+    """10 款新品类均已注册，且所有非空 image 路径在磁盘 assets/prizes/ 真实存在。"""
+    from pathlib import Path
+
+    expected_new_ids = {
+        'p-madieer', 'p-baxi', 'p-haagen-dazs',
+        'p-grape', 'p-chouju', 'p-durian', 'p-pomelo',
+        'p-seaweed', 'p-biscuit', 'p-snacks',
+    }
+    assert expected_new_ids.issubset(relax.PRIZE_REGISTRY.keys())
+    assert len(relax.PRIZE_REGISTRY) == 18
+
+    root = Path(__file__).resolve().parent.parent
+    for pid, meta in relax.PRIZE_REGISTRY.items():
+        assert meta.get('category'), f'{pid} 缺少 category'
+        img = meta.get('image', '')
+        if img:
+            assert img.startswith('/assets/prizes/'), f'{pid} image 路径前缀异常: {img}'
+            disk_path = root / img.lstrip('/')
+            assert disk_path.is_file(), f'{pid} 图片不存在: {disk_path}'
+        else:
+            assert pid == 'p-mystery'
+
+
+def test_new_prizes_ledger_exchange_and_redeem(account):
+    """新品类上报台账、返回 category/image、3N 合成 1R 及管理员核销全链路。"""
+    client, _, headers = account
+    admin = _make_admin(client)
+
+    entries = [
+        {'prize_id': 'p-madieer', 'client_key': 'p:p-madieer:2001'},
+        {'prize_id': 'p-grape', 'client_key': 'p:p-grape:2002'},
+        {'prize_id': 'p-seaweed', 'client_key': 'p:p-seaweed:2003'},
+    ]
+    r = client.post('/api/v1/relax/ledger', headers=headers, json={'entries': entries})
+    assert r.status_code == 200 and r.json()['added'] == 3
+
+    items = client.get('/api/v1/relax/ledger', headers=headers).json()['items']
+    assert len(items) == 3
+    by_pid = {item['prize_id']: item for item in items}
+    assert by_pid['p-madieer']['category'] == '冰淇淋'
+    assert by_pid['p-madieer']['image'] == '/assets/prizes/p-madieer.jpg'
+    assert by_pid['p-grape']['category'] == '水果'
+    assert by_pid['p-grape']['image'] == '/assets/prizes/p-grape.jpg'
+    assert by_pid['p-seaweed']['category'] == '零食'
+    assert by_pid['p-seaweed']['image'] == '/assets/prizes/p-seaweed.jpg'
+
+    n_ids = [item['id'] for item in items]
+    r = client.post('/api/v1/relax/ledger/exchange', headers=headers,
+                    json={'target': 'R', 'prize_id': 'p-haagen-dazs', 'keys': n_ids})
+    assert r.status_code == 200, r.text
+    exchanged = r.json()['item']
+    assert exchanged['prize_id'] == 'p-haagen-dazs'
+    assert exchanged['rarity'] == 'R'
+    assert exchanged['category'] == '冰淇淋'
+    assert exchanged['image'] == '/assets/prizes/p-haagen-dazs.jpg'
+    assert exchanged['status'] == 'held'
+
+    r = client.post('/api/v1/relax/ledger/redeem', headers=admin,
+                    json={'ledger_id': exchanged['id']})
+    assert r.status_code == 200, r.text
+
+    items_after = client.get('/api/v1/relax/ledger', headers=headers).json()['items']
+    assert [i['status'] for i in items_after if i['id'] == exchanged['id']] == ['redeemed']
+    assert [i['status'] for i in items_after if i['id'] in n_ids] == ['spent', 'spent', 'spent']
+
