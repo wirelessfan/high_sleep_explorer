@@ -376,7 +376,7 @@ export async function renderRelaxGacha(view) {
         onclick: () => doPrizeDraw(),
       }),
       el('div', { style: 'font-size:10.5px;color:#b45309;line-height:1.6;margin-top:6px',
-        text: `实体奖免费机会今日剩 ${quota?.prize?.remaining || 0} 次：周一/三/五/日各 1 次，当日积分满 ${quota?.prize?.points_threshold || 100} 分再 +1 次。不占用上面的抽卡次数。` }),
+        text: `实体奖免费机会今日剩 ${quota?.prize?.remaining || 0} 次：周一/三/五/日各 1 次，疯狂星期六系统赠送 2 次（有效期 1 周），当日积分满 ${quota?.prize?.points_threshold || 100} 分再 +1 次。不占用上面的抽卡次数。` }),
     ]));
 
     root.appendChild(quotaPanel(quota));
@@ -508,7 +508,7 @@ export async function renderRelaxGacha(view) {
       el('div', { class: 'hint', style: 'line-height:1.8', text: '概率：N 55% · R 30% · SR 12% · SSR 3%。连续 10 抽没出 R 及以上，下一抽保底 R；连续 40 抽没出 SR 及以上，下一抽保底 SR。学习加成越高，R/SR/SSR 权重越大。' }),
       el('div', { class: 'hint', style: 'line-height:1.8;margin-top:4px', text: '每抽基础 6% 机会爆出「实体奖励券」（涵盖冰淇淋、水果、零食、饮品甜品、大餐心愿等 18 款，如马迭尔、哈根达斯、葡萄、榴莲、海苔、脉动、巧克力、烤鱼、海底捞、神秘心愿），并随上方的学习加成提高，最高 30%。SR/SSR 大餐券每天首张保真，同日再出的会自动换成 R 级小奖券，大餐节奏可控。它只是一张心愿记录，真实奖品由爸爸妈妈决定和兑现，不涉及任何付款。' }),
       el('div', { class: 'hint', style: 'line-height:1.8;margin-top:4px', text: '每天有抽奖次数：平日 10 次，疯狂星期六、周日和节假日 20 次；当日学习积分每 10 分再送 1 次。次数由服务端记录，换设备或清缓存也不会重置。' }),
-      el('div', { class: 'hint', style: 'line-height:1.8;margin-top:4px', text: '「实体奖抽卡」是独立机会：周一/三/五/日各免费 1 次，当日学习积分满 100 分再 +1 次，必出一张实体券，不占用上面的抽卡次数。学习加成越高，越容易抽到稀有券。' }),
+      el('div', { class: 'hint', style: 'line-height:1.8;margin-top:4px', text: '「实体奖抽卡」是独立机会：周一/三/五/日各免费 1 次，疯狂星期六系统赠送 2 次（有效期 1 周），当日学习积分满 100 分再 +1 次，必出一张实体券，不占用上面的抽卡次数。学习加成越高，越容易抽到稀有券。' }),
       el('div', { class: 'hint', style: 'line-height:1.8;margin-top:4px', text: '这里没有真实货币、不影响学习积分。收集进度和实体券台账都同步到服务端：清缓存、换设备都不会丢，爸爸妈妈核销后会显示「已兑现」。' }),
       el('div', { class: 'hint', style: 'line-height:1.8;margin-top:4px', text: '攒小券换大券：3 张 N 级券可以换 1 张自选 R 级券，2 张 R 级券换 1 张自选 SR 级券。点「实体奖励」图鉴里的券就能看到合成按钮。' }),
     ]));

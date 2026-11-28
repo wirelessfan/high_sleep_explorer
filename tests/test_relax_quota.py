@@ -400,3 +400,74 @@ def test_new_prizes_ledger_exchange_and_redeem(account):
     assert [i['status'] for i in items_after if i['id'] == exchanged['id']] == ['redeemed']
     assert [i['status'] for i in items_after if i['id'] in n_ids] == ['spent', 'spent', 'spent']
 
+
+def test_crazy_saturday_grants_two_prize_draws_valid_one_week(account, monkeypatch):
+    """疯狂星期六自动赠送 2 次实体奖机会，有效期 1 周（7 天），幂等且跨天有效。"""
+    client, _, headers = account
+
+    # 1. 首次在疯狂星期六（2026-11-28）查询额度：自动获赠 2 次实体奖，有效期至 2026-12-04
+    monkeypatch.setattr(relax, '_today', lambda: '2026-11-28')
+    q = client.get('/api/v1/relax/quota', headers=headers).json()
+    assert q['day_type'] == 'crazy-saturday'
+    p = q['prize']
+    assert p['free'] == 0
+    assert p['granted'] == 2
+    assert p['grant_total'] == 2
+    assert p['grant_end'] == '2026-12-04'
+    assert p['remaining'] == 2
+    assert p['total'] == 2
+
+    # 2. 同一周六再次查询，幂等不叠加
+    p = client.get('/api/v1/relax/quota', headers=headers).json()['prize']
+    assert p['granted'] == 2
+    assert p['grant_total'] == 2
+    assert p['remaining'] == 2
+
+    # 3. 消耗 1 次后剩余 1 次
+    r = client.post('/api/v1/relax/prize/consume', headers=headers,
+                    json={'idempotency_key': 'sat-1'})
+    assert r.status_code == 200, r.text
+    p = r.json()['prize']
+    assert p['granted'] == 1
+    assert p['remaining'] == 1
+
+    # 4. 次日周日（2026-11-29，免费日 1 次）：先扣当日免费额度，赠送池仍剩 1 次
+    monkeypatch.setattr(relax, '_today', lambda: '2026-11-29')
+    p = client.get('/api/v1/relax/quota', headers=headers).json()['prize']
+    assert p['day_total'] == 1
+    assert p['granted'] == 1
+    assert p['remaining'] == 2
+    r = client.post('/api/v1/relax/prize/consume', headers=headers,
+                    json={'idempotency_key': 'sun-1'})
+    assert r.status_code == 200, r.text
+    p = r.json()['prize']
+    assert p['day_used'] == 1
+    assert p['granted'] == 1
+    assert p['remaining'] == 1
+
+    # 5. 第 7 天周五（2026-12-04）：赠送池剩余 1 次仍在有效期内
+    monkeypatch.setattr(relax, '_today', lambda: '2026-12-04')
+    p = client.get('/api/v1/relax/quota', headers=headers).json()['prize']
+    assert p['granted'] == 1
+    assert p['grant_end'] == '2026-12-04'
+
+    # 6. 第 8 天下个周六（2026-12-05）：旧周六过期，新疯狂星期六再送 2 次（有效期至 2026-12-11）
+    monkeypatch.setattr(relax, '_today', lambda: '2026-12-05')
+    q = client.get('/api/v1/relax/quota', headers=headers).json()
+    assert q['day_type'] == 'crazy-saturday'
+    p = q['prize']
+    assert p['granted'] == 2
+    assert p['grant_total'] == 2
+    assert p['grant_end'] == '2026-12-11'
+    assert p['remaining'] == 2
+
+    # 7. 调休上班的周六（2026-10-10，day_type == 'weekday'）：不触发赠送
+    monkeypatch.setattr(relax, '_today', lambda: '2026-10-10')
+    q = client.get('/api/v1/relax/quota', headers=headers).json()
+    assert q['day_type'] == 'weekday'
+    p = q['prize']
+    assert p['granted'] == 0
+    assert p['grant_total'] == 0
+    assert p['remaining'] == 0
+
+

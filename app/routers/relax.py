@@ -3,8 +3,8 @@
 规则：
 - 平日（周一/二/三/四/五）每天 10 次；疯狂星期六、周日、法定节假日每天 20 次。
 - 当日学习获得的积分，每 10 分额外奖励 1 次（积分照常累积，不扣除）。
-- 实体奖机会独立计数：周一/三/五/日免费 1 次；当日获得积分达到 100 再额外 1 次。
-- 管理员赠送的额外次数记为跨天「赠送池」（relax_grant）：7 天内有效、总量固定、
+- 实体奖机会独立计数：周一/三/五/日免费 1 次；疯狂星期六系统自动赠送 2 次（有效期 1 周，7 个自然日）；当日获得积分达到 100 再额外 1 次。
+- 管理员赠送及疯狂星期六系统赠送的额外次数记为跨天「赠送池」（relax_grant）：7 天内有效、总量固定、
   用完即止，不会每天刷新；消耗顺序为先当日基础额度、再赠送池（先到期先用）。
 - 每日额度按用户 + 自然日记录在 relax_daily_quota / relax_prize_quota，服务端权威计数，
   清缓存无法绕过。
@@ -59,6 +59,8 @@ PRIZE_FREE_WEEKDAYS = {0, 2, 4, 6}
 PRIZE_FREE_LABEL = '周一/三/五/日'
 PRIZE_POINTS_THRESHOLD = 100  # 当日新获得积分达到该值，额外 +1 次实体奖机会
 GRANT_DAYS = 7  # 管理员赠送次数有效期（自然日，含赠送当天）
+CRAZY_SATURDAY_PRIZE_GRANT = 2  # 疯狂星期六系统自动赠送实体奖机会
+CRAZY_SATURDAY_PRIZE_DAYS = 7   # 有效期 1 周（7 个自然日，含周六当天）
 
 
 def _today() -> str:
@@ -136,6 +138,28 @@ def _consume_grant(
         take = min(room, left)
         conn.execute("UPDATE relax_grant SET used = used + ? WHERE id = ?", (take, r["id"]))
         left -= take
+
+
+def _ensure_crazy_saturday_prize_grant(conn: sqlite3.Connection, user_id: str, day: str) -> bool:
+    """疯狂星期六每人每周六自动赠送 2 次实体奖机会，有效期 7 天（幂等）。"""
+    if day_type(day) != "crazy-saturday":
+        return False
+    first = events.log(
+        conn,
+        user_id,
+        f"crazy_saturday_prize:{day}",
+        "crazy_saturday_prize",
+        {"amount": CRAZY_SATURDAY_PRIZE_GRANT, "days": CRAZY_SATURDAY_PRIZE_DAYS},
+    )
+    if not first:
+        return False
+    end_day = (date.fromisoformat(day) + timedelta(days=CRAZY_SATURDAY_PRIZE_DAYS - 1)).isoformat()
+    conn.execute(
+        "INSERT INTO relax_grant(user_id, kind, amount, used, start_day, end_day, created_at) "
+        "VALUES(?,?,?,0,?,?,?)",
+        (user_id, "prize", CRAZY_SATURDAY_PRIZE_GRANT, day, end_day, _now_iso()),
+    )
+    return True
 
 
 def prize_quota_for(
@@ -216,8 +240,13 @@ def quota_for(conn: sqlite3.Connection, user_id: str, day: str | None = None) ->
 
 @router.get("/relax/quota")
 def get_quota(user: sqlite3.Row = Depends(current_user)):
+    day = _today()
+    if day_type(day) == "crazy-saturday":
+        with db.tx() as conn:
+            _ensure_crazy_saturday_prize_grant(conn, user["id"], day)
+            return quota_for(conn, user["id"], day)
     with db.ro() as conn:
-        return quota_for(conn, user["id"])
+        return quota_for(conn, user["id"], day)
 
 
 class ConsumeIn(BaseModel):
@@ -263,6 +292,7 @@ def consume_prize_quota(body: PrizeConsumeIn, user: sqlite3.Row = Depends(curren
     """消耗 1 次实体奖免费机会；与普通抽卡额度互不影响。"""
     day = _today()
     with db.tx() as conn:
+        _ensure_crazy_saturday_prize_grant(conn, user["id"], day)
         if body.idempotency_key:
             if not events.log(conn, user["id"], f"relax_prize:{day}:{body.idempotency_key}",
                               "relax_prize", {"count": 1}):

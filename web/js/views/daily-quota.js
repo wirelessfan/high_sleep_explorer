@@ -86,10 +86,16 @@ export function grantNote(granted, grantTotal, grantUsed, grantEnd) {
   return `🎁 赠送的 ${grantTotal || grantUsed || 0} 次已用完或已过期`;
 }
 
-function prizeBlock(p) {
+function prizeBlock(p, dayType) {
   if (!p) return null;
   const reasons = [];
-  reasons.push(p.free ? `${p.free_days} 免费 1 次` : '今天不是免费日');
+  reasons.push(
+    p.free
+      ? `${p.free_days} 免费 1 次`
+      : dayType === 'crazy-saturday'
+        ? '疯狂星期六 · 系统赠送 2 次（有效期 1 周）'
+        : '今天不是免费日',
+  );
   if (p.points_bonus) reasons.push(`今日积分 ${p.earned_points} ≥ ${p.points_threshold}，额外 1 次`);
   else reasons.push(`今日积分 ${p.earned_points}，再得 ${p.next_in} 分额外 +1 次`);
   const grant = grantNote(p.granted, p.grant_total, p.grant_used, p.grant_end);
@@ -135,6 +141,6 @@ export function quotaPanel(q) {
       el('div', { class: 'dq-fill', style: `width:${pct}%` }),
     ]),
     el('div', { class: 'dq-foot', text: '积分照常累积，这里只按今日新获得的积分额外送次数（每 10 分 1 次，最多 20 次）。赠送次数为一次性额度，7 天内有效、用完即止，不会每天刷新。' }),
-    prizeBlock(q.prize),
+    prizeBlock(q.prize, q.day_type),
   ]);
 }
