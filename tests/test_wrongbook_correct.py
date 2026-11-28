@@ -4,8 +4,9 @@ import json
 import pytest
 from starlette.testclient import TestClient
 
-from app import content_loader, db
+from app import auth as _auth, content_loader, db
 from app.main import app
+from app.routers.session import _issue_session
 
 
 @pytest.fixture()
@@ -19,22 +20,33 @@ def client(tmp_path, monkeypatch):
         yield c
 
 
+def _family_auth(client, username="sunny", uid="u_sunny_test", role=None):
+    token = _auth.new_token()
+    with db.tx() as conn:
+        conn.execute(
+            "INSERT INTO users(id,token_hash,sync_code,username,nickname,password_hash,role,created_at,last_seen) "
+            "VALUES(?,?,?,?,?,?,?,?,?)",
+            (uid, _auth.hash_token(token), _auth.normalize_sync_code(_auth.new_sync_code()),
+             username, username, _auth.hash_password("12345678"), role, "2026-11-22", "2026-11-22"),
+        )
+        _issue_session(conn, uid, token)
+    return {"Authorization": f"Bearer {token}"}
+
+
 @pytest.fixture()
 def auth(client):
-    r = client.post("/api/v1/session")
-    assert r.status_code == 200
-    return {"Authorization": f"Bearer {r.json()['token']}"}
+    return _family_auth(client, "sunny", "u_sunny_test")
 
 
-def _seed(qid, *, qtype="choice", answer=2, answer_text="", options=None, review="ready"):
-    """直接插一条家庭共享错题，避开判分流程。"""
+def _seed(qid, *, owner=None, qtype="choice", answer=2, answer_text="", options=None, review="ready"):
+    """直接插一条错题，避开判分流程（默认家庭共享）。"""
     with db.tx() as conn:
         conn.execute(
             "INSERT INTO wrong_questions(id,user_id,topic_id,section_id,tier,question_id,skill,stem, "
             "options_json,answer,picked,explain,wrong_count,status,source,created_at,last_wrong_at, "
             "subject,chapter,image_path,wrong_reason,qtype,answer_text,review_status,review_reason) "
             "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-            (qid, db.SHARED_WRONG_OWNER, "physics-force", "basic", "basic", "q-" + qid,
+            (qid, owner or db.SHARED_WRONG_OWNER, "physics-force", "basic", "basic", "q-" + qid,
              "受力分析", "关于斜面上物体的重力分解，正确的是：",
              json.dumps(options if options is not None else
                         ["F₁ 是斜面给物体的下滑力", "物体受 4 个力", "合力为 mgsinθ 沿斜面向下", "分力效果可能不等于 mg"],
@@ -118,10 +130,10 @@ def test_correct_open_question_only_needs_note(client, auth):
 
 
 def test_correct_is_per_user(client, auth):
-    """同一道家庭共享错题，不同账号各纠一次各发一次奖。"""
+    """同一道家庭共享错题，不同家庭账号各纠一次各发一次奖。"""
     _seed("wq_correct_f")
     uid1 = _me(client, auth)
-    auth2 = {"Authorization": "Bearer " + client.post("/api/v1/session").json()["token"]}
+    auth2 = _family_auth(client, "dad", "u_dad_test", role="admin")
     uid2 = _me(client, auth2)
     assert uid1 != uid2
     payload = {"reason": "思路没找到", "note": "先画受力图再分解重力，下次按这个顺序做", "redo_index": 2}
@@ -130,3 +142,23 @@ def test_correct_is_per_user(client, auth):
         assert r.status_code == 200, r.text
         assert r.json()["already_done"] is False
     assert len(_grants(uid1)) == 2 and len(_grants(uid2)) == 2
+
+
+def test_guest_and_student_cannot_correct_family_wrong_question(client):
+    """免密访客与同学账号均不能对家庭共享错题执行纠错，只能纠错自己的错题。"""
+    _seed("wq_correct_family_only")
+    guest_auth = {"Authorization": "Bearer " + client.post("/api/v1/session/guest").json()["token"]}
+    guest_uid = _me(client, guest_auth)
+    student_auth = _family_auth(client, "classmate01", "u_student_test")
+    student_uid = _me(client, student_auth)
+
+    payload = {"reason": "思路没找到", "note": "先画受力图再分解重力，下次按这个顺序做", "redo_index": 2}
+    for h in (guest_auth, student_auth):
+        r = client.post("/api/v1/wrongbook/wq_correct_family_only/correct", headers=h, json=payload)
+        assert r.status_code == 403
+
+    # 各自的私有错题可以正常纠错
+    _seed("wq_correct_guest_own", owner=guest_uid)
+    _seed("wq_correct_student_own", owner=student_uid)
+    assert client.post("/api/v1/wrongbook/wq_correct_guest_own/correct", headers=guest_auth, json=payload).status_code == 200
+    assert client.post("/api/v1/wrongbook/wq_correct_student_own/correct", headers=student_auth, json=payload).status_code == 200

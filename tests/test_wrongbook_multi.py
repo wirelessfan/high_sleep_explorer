@@ -33,10 +33,10 @@ def test_fill_answer_normalization_is_limited_and_directional():
 def test_multi_choice_import_and_redo_do_not_clear_pending_or_mutate_foreign_rows(tmp_path, monkeypatch):
     monkeypatch.setattr(db, "DB_PATH", tmp_path / "redo.db")
     db.init_db()
-    user = {"id": "u_owner"}
+    user = {"id": "u_owner", "username": "sunny"}
     with db.tx() as conn:
-        conn.execute("INSERT INTO users(id,token_hash,sync_code,created_at,last_seen) VALUES('u_owner','h','c','2026','2026')")
-        conn.execute("INSERT INTO users(id,token_hash,sync_code,created_at,last_seen) VALUES('u_other','h2','c2','2026','2026')")
+        conn.execute("INSERT INTO users(id,token_hash,sync_code,username,created_at,last_seen) VALUES('u_owner','h','c','sunny','2026','2026')")
+        conn.execute("INSERT INTO users(id,token_hash,sync_code,username,created_at,last_seen) VALUES('u_other','h2','c2','classmate01','2026','2026')")
         rows = [
             ("ready", "multi_choice", "ready", "", "[0,2]"),
             ("pending", "multi_choice", "needs_transcription", "原图缺选项", "[]"),
@@ -56,9 +56,48 @@ def test_multi_choice_import_and_redo_do_not_clear_pending_or_mutate_foreign_row
         assert tuple(pending) == ("open", 1)
         foreign = conn.execute("SELECT status FROM wrong_questions WHERE id='foreign'").fetchone()[0]
         assert foreign == "open"
-        summary = wrongbook.summary(conn, wrongbook.book_owner("u_owner"))
+        summary = wrongbook.summary(conn, wrongbook.book_owner("u_owner", conn=conn))
         assert summary["open_total"] == 0
         assert summary["pending_total"] == 1
+
+
+def test_book_owner_and_migration_only_share_family_accounts(tmp_path, monkeypatch):
+    monkeypatch.setattr(db, "DB_PATH", tmp_path / "migrate.db")
+    db.init_db()
+    with db.tx() as conn:
+        for uid, uname in [("u_dad", "dad"), ("u_sunny", "sunny"), ("u_stu", "classmate01"), ("u_guest", None)]:
+            conn.execute(
+                "INSERT INTO users(id,token_hash,sync_code,username,created_at,last_seen) VALUES(?,?,?,?,?,?)",
+                (uid, f"h_{uid}", f"c_{uid}", uname, "2026", "2026"),
+            )
+        assert wrongbook.book_owner("u_dad", conn=conn) == db.SHARED_WRONG_OWNER
+        assert wrongbook.book_owner("u_sunny", conn=conn) == db.SHARED_WRONG_OWNER
+        assert wrongbook.book_owner("u_stu", conn=conn) == "u_stu"
+        assert wrongbook.book_owner("u_guest", conn=conn) == "u_guest"
+        assert wrongbook.book_owner(db.SHARED_WRONG_OWNER, conn=conn) == db.SHARED_WRONG_OWNER
+
+        # 构造迁移前的多账号非 photo 错题
+        for rid, uid, qid, cnt in [
+            ("wq_dad", "u_dad", "q1", 1),
+            ("wq_sun", "u_sunny", "q1", 2),
+            ("wq_stu", "u_stu", "q1", 1),
+            ("wq_gst", "u_guest", "q1", 1),
+        ]:
+            conn.execute(
+                "INSERT INTO wrong_questions(id,user_id,topic_id,section_id,tier,question_id,stem,options_json,answer,picked,wrong_count,status,source,created_at,last_wrong_at) "
+                "VALUES(?,?,'physics-force','quick','basic',?,'stem','[\"A\",\"B\"]',0,1,?,'open','practice','2026','2026')",
+                (rid, uid, qid, cnt),
+            )
+
+    # 再次运行 init_db() 触发 _migrate_wrongbook_shared
+    db.init_db()
+    with db.ro() as conn:
+        rows = conn.execute("SELECT id, user_id, wrong_count FROM wrong_questions ORDER BY id").fetchall()
+        by_user = {r["user_id"]: r for r in rows}
+        assert set(by_user.keys()) == {db.SHARED_WRONG_OWNER, "u_stu", "u_guest"}
+        assert by_user[db.SHARED_WRONG_OWNER]["wrong_count"] == 3
+        assert by_user["u_stu"]["id"] == "wq_stu"
+        assert by_user["u_guest"]["id"] == "wq_gst"
 
 
 def test_ai_solve_preserves_all_multi_choice_answers(monkeypatch):

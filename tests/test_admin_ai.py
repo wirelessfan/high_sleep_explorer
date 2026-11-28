@@ -410,11 +410,35 @@ def test_ai_requests_do_not_leak_other_users_questions(client, admin_headers, us
     _stub_ai(monkeypatch)
     _fail_one_section(client, admin_headers)
     item = client.get("/api/v1/wrongbook", headers=admin_headers).json()["items"][0]
+
+    # 同学账号与免密访客绝不能读取或调用 AI 操作家庭错题
+    _make_account(client, "classmate01", "12345678", "同学甲")
+    student_headers = _login(client, "classmate01", "12345678")
+    guest_r = client.post("/api/v1/session/guest")
+    assert guest_r.status_code == 200
+    guest_headers = {"Authorization": f"Bearer {guest_r.json()['token']}"}
+
+    for isolated_headers in (student_headers, guest_headers):
+        for path in ["ai", "ai/solve"]:
+            result = client.post(f"/api/v1/wrongbook/{path}", json={"ids": [item["id"]]}, headers=isolated_headers)
+            assert result.json()["results"][0] == {"id": item["id"], "error": "错题不存在"}
+            assert result.json()["ai_used_today"] == 0
+        assert client.post("/api/v1/wrongbook/ai/variants", json={"id": item["id"]}, headers=isolated_headers).status_code == 404
+
+    # 关闭家庭共享后，家庭成员之间同样严格隔离
+    monkeypatch.setenv("LEARN_WB_SHARED", "0")
     for path in ["ai", "ai/solve"]:
         result = client.post(f"/api/v1/wrongbook/{path}", json={"ids": [item["id"]]}, headers=user_headers)
         assert result.json()["results"][0] == {"id": item["id"], "error": "错题不存在"}
         assert result.json()["ai_used_today"] == 0
     assert client.post("/api/v1/wrongbook/ai/variants", json={"id": item["id"]}, headers=user_headers).status_code == 404
+
+    # 默认家庭共享开启时，sunny（user_headers）与 dad（admin_headers）共用家庭错题本
+    monkeypatch.delenv("LEARN_WB_SHARED", raising=False)
+    shared_res = client.post("/api/v1/wrongbook/ai/solve", json={"ids": [item["id"]]}, headers=user_headers)
+    assert shared_res.status_code == 200
+    assert "value" in shared_res.json()["results"][0]
+    assert shared_res.json()["ai_used_today"] == 1
 
 
 def test_skipped_question_does_not_drop_later_wrong_answers(client, admin_headers):

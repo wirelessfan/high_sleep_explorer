@@ -69,7 +69,7 @@ def dashboard(conn: sqlite3.Connection, user) -> dict | None:
     from app.services import wrongbook as _wb
     wrong = {(r['topic_id'], r['section_id'], r['tier']) for r in conn.execute(
         "SELECT DISTINCT topic_id,section_id,tier FROM wrong_questions WHERE user_id=? AND status='open' AND review_status='ready'",
-        (_wb.book_owner(user['id']),))}
+        (_wb.book_owner(user, conn=conn),))}
     cat = {t['id']: t for t in content_loader.catalog()['topics']}
     units = [(tid, sid, tier) for tid in content_loader.study_plan()['topics'] for sid, tier in pairs(tid)]
     subject_order = ['math', 'physics', 'chemistry']

@@ -72,8 +72,8 @@ def _question_of(row: sqlite3.Row, with_answer: bool = True) -> dict:
 def get_wrongbook(user: sqlite3.Row = Depends(current_user)):
     """按主题汇总 + 全部待清零题目（含已缓存的 AI 分析）。"""
     with db.ro() as conn:
-        # 错题本是家庭共享的一本账：只按归属 id 读，不按当前账号隔离
-        owner = wrongbook.book_owner(user["id"])
+        # 家庭账号共用家庭错题本，student / guest 按自身账号严格隔离
+        owner = wrongbook.book_owner(user, conn=conn)
         st = wrongbook.summary(conn, owner, user["id"])
         items = []
         for t in st["topics"]:
@@ -235,11 +235,12 @@ def import_wrongbook(body: ImportIn, user: sqlite3.Row = Depends(current_user)):
                 _check_review_image(user["id"], item, record["crop_hash"])
         except ValueError as exc:
             raise HTTPException(status_code=409, detail=str(exc))
+        owner = wrongbook.book_owner(user, conn=conn)
         result = wrongbook.import_items(
-            conn, wrongbook.book_owner(user["id"]), items,
+            conn, owner, items,
             overwrite=body.overwrite, review_user_id=user["id"],
         )
-        summary = wrongbook.summary(conn, wrongbook.book_owner(user["id"]))
+        summary = wrongbook.summary(conn, owner, user["id"])
     return {**result, "summary": summary,
             "note": "已加入错题本，可在「错题本」里按学科·章节重做清零。"}
 
@@ -247,7 +248,7 @@ def import_wrongbook(body: ImportIn, user: sqlite3.Row = Depends(current_user)):
 @router.get("/wrongbook/{topic_id}")
 def get_topic_wrongbook(topic_id: str, user: sqlite3.Row = Depends(current_user)):
     with db.ro() as conn:
-        owner = wrongbook.book_owner(user["id"])
+        owner = wrongbook.book_owner(user, conn=conn)
         items = wrongbook.topic_items(conn, owner, topic_id, "open", viewer_id=user["id"])
         cleared = wrongbook.topic_items(conn, owner, topic_id, "cleared", viewer_id=user["id"])
     return {"topic_id": topic_id, "items": items, "cleared": cleared}
@@ -266,7 +267,7 @@ def redo_topic(topic_id: str, body: RedoIn, user: sqlite3.Row = Depends(current_
             if result.get('skipped') or type(result.get('picked')) is not int:
                 continue
             original = conn.execute("SELECT * FROM wrong_questions WHERE id=? AND user_id=? AND source='practice'",
-                                    (result['id'], wrongbook.book_owner(user['id']))).fetchone()
+                                    (result['id'], wrongbook.book_owner(fresh, conn=conn))).fetchone()
             if original:
                 question = {'stem':original['stem'],'options':json.loads(original['options_json']),
                             'answer':original['answer'],'explain':original['explain'],'skill':original['skill']}
@@ -289,8 +290,8 @@ def _run_ai(user_id: str, wq_id: str, task: str, n: int = 2) -> dict:
     import time
     column = {"analyze": "ai_analysis", "solve": "ai_solve", "variants": "variants"}[task]
     reservation = uuid.uuid4().hex
-    owner = wrongbook.book_owner(user_id)
     with db.tx() as conn:
+        owner = wrongbook.book_owner(user_id, conn=conn)
         row = conn.execute("SELECT * FROM wrong_questions WHERE id=? AND ((user_id=? AND source<>'photo') OR (user_id=? AND source='photo'))",
                            (wq_id, owner, user_id)).fetchone()
         if not row:
@@ -733,10 +734,30 @@ def _load_wrong_image_b64(conn: sqlite3.Connection, image_path: str) -> str | No
         return _clean_b64(row["image_b64"]) if row and row["image_b64"] else None
     for prefix in ("/assets/wrongbook/", "/wb-images/"):
         if image_path.startswith(prefix):
-            fname = Path(image_path[len(prefix):]).name
-            fp = _IMAGES_DIR / fname
-            if fp.is_file():
+            rel = image_path[len(prefix):].strip()
+            if not rel or "\\" in rel:
+                return None
+            rel_path = Path(rel)
+            if rel_path.drive or rel_path.is_absolute() or ".." in rel_path.parts:
+                return None
+            base = _IMAGES_DIR.resolve()
+            fp = (base / rel_path).resolve()
+            try:
+                fp.relative_to(base)
+            except ValueError:
+                return None
+            if fp != base and fp.is_file():
                 return base64.b64encode(fp.read_bytes()).decode("ascii")
+            # 兼容旧版平铺文件（_IMAGES_DIR/<name>）
+            legacy_name = rel_path.name
+            if legacy_name and legacy_name not in (".", ".."):
+                legacy_fp = (base / legacy_name).resolve()
+                try:
+                    legacy_fp.relative_to(base)
+                except ValueError:
+                    return None
+                if legacy_fp != base and legacy_fp.is_file():
+                    return base64.b64encode(legacy_fp.read_bytes()).decode("ascii")
     return None
 
 
@@ -744,7 +765,7 @@ def _find_editable_wrong(conn: sqlite3.Connection, qid: str, user: sqlite3.Row) 
     row = conn.execute("SELECT * FROM wrong_questions WHERE id=?", (qid,)).fetchone()
     if not row:
         raise HTTPException(status_code=404, detail="错题不存在")
-    owner = wrongbook.book_owner(user["id"])
+    owner = wrongbook.book_owner(user, conn=conn)
     allowed = {user["id"], owner}
     if row["user_id"] not in allowed and user["role"] != "admin":
         raise HTTPException(status_code=403, detail="仅所有者或管理员可编辑此错题文字")

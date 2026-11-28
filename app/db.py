@@ -694,21 +694,29 @@ def _migrate_wrongbook_correct(conn: sqlite3.Connection) -> None:
 
 
 def _migrate_wrongbook_shared(conn: sqlite3.Connection) -> None:
-    """v20：把各账号的错题并入家庭共享一本账。
+    """v20：仅把家庭账号（dad/mom/sunny）的非 photo 错题并入家庭共享一本账。
 
-    同一题（topic_id + question_id 相同）被不同账号各收过一次时合并为一条：
-    保留最近一次的快照，出现次数相加。幂等：已全部归属共享时无需改动。
+    同一题（topic_id + question_id 相同）被不同家庭账号各收过一次时合并为一条：
+    保留最近一次的快照，出现次数相加。student/guest 历史错题保持各自隔离不合并。
+    幂等：家庭账号非 photo 错题已全部归属共享时无需改动。
     """
     if not wrong_book_shared():
         return
+    family_sql = (
+        "user_id<>? AND source<>'photo' AND user_id IN ("
+        "SELECT id FROM users WHERE lower(trim(COALESCE(username,''))) IN ('dad','mom','sunny')"
+        ")"
+    )
     left = conn.execute(
-        "SELECT COUNT(*) AS n FROM wrong_questions WHERE user_id<>? AND source<>'photo'",
+        f"SELECT COUNT(*) AS n FROM wrong_questions WHERE {family_sql}",
         (SHARED_WRONG_OWNER,),
     ).fetchone()["n"]
     if not left:
         return
-    conn.execute("UPDATE wrong_questions SET user_id=? WHERE user_id<>? AND source<>'photo'",
-                 (SHARED_WRONG_OWNER, SHARED_WRONG_OWNER))
+    conn.execute(
+        f"UPDATE wrong_questions SET user_id=? WHERE {family_sql}",
+        (SHARED_WRONG_OWNER, SHARED_WRONG_OWNER),
+    )
     dupes = conn.execute(
         "SELECT topic_id, question_id, COUNT(*) AS n, SUM(wrong_count) AS total, "
         "MAX(last_wrong_at) AS last_at FROM wrong_questions WHERE user_id=? "

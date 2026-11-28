@@ -30,13 +30,37 @@ def today_str() -> str:
     return date.today().isoformat()
 
 
-def book_owner(user_id: str) -> str:
-    """错题本归属：默认全家共用一本（家庭资源）；LEARN_WB_SHARED=0 时退回按账号隔离。
+def book_owner(user_or_id: str | sqlite3.Row | dict,
+               conn: sqlite3.Connection | None = None) -> str:
+    """错题本归属：默认仅家庭账号（dad/mom/sunny）共用一本，student/guest 始终按自身隔离；
+    LEARN_WB_SHARED=0 时全员按账号隔离。
 
     注意：只用于 wrong_questions 的读写归属。AI 次数、积分、事件仍记在真实账号上。
     """
     from app import db
-    return db.SHARED_WRONG_OWNER if db.wrong_book_shared() else user_id
+    from app.services import accounts
+
+    if isinstance(user_or_id, str):
+        user_id = user_or_id
+        row = None
+    else:
+        user_id = user_or_id["id"]
+        row = user_or_id
+
+    if user_id == db.SHARED_WRONG_OWNER:
+        return db.SHARED_WRONG_OWNER
+    if not db.wrong_book_shared():
+        return user_id
+
+    if row is None or "username" not in row.keys():
+        if conn is not None:
+            row = conn.execute("SELECT username FROM users WHERE id=?", (user_id,)).fetchone()
+        else:
+            with db.ro() as ro_conn:
+                row = ro_conn.execute("SELECT username FROM users WHERE id=?", (user_id,)).fetchone()
+    if row is not None and accounts.kind(row) in accounts.FAMILY:
+        return db.SHARED_WRONG_OWNER
+    return user_id
 
 
 def _row_id(user_id: str, topic_id: str, section_id: str, tier: str, question_id: str) -> str:
@@ -51,6 +75,7 @@ def record_wrong(conn: sqlite3.Connection, user_id: str, topic_id: str,
 
     questions: {question_id: {stem, options, answer, explain, skill}} —— 来自判分内容。
     """
+    owner = book_owner(user_id, conn=conn)
     now = today_str()
     n = 0
     for d in details:
@@ -93,8 +118,8 @@ def record_wrong(conn: sqlite3.Connection, user_id: str, topic_id: str,
             picked_indices = sorted(picked_indices)
         fingerprint = hashlib.sha256(json.dumps(snapshot, ensure_ascii=False,
                                                 sort_keys=True).encode()).hexdigest()[:16]
-        rid = _row_id(user_id, topic_id, section_id, tier, qid + ":" + fingerprint)
-        legacy_id = _row_id(user_id, topic_id, section_id, tier, qid)
+        rid = _row_id(owner, topic_id, section_id, tier, qid + ":" + fingerprint)
+        legacy_id = _row_id(owner, topic_id, section_id, tier, qid)
         legacy = conn.execute("SELECT * FROM wrong_questions WHERE id=?", (legacy_id,)).fetchone()
         if legacy and (legacy["stem"], json.loads(legacy["options_json"]),
                        legacy["answer"], legacy["explain"]) == (
@@ -119,7 +144,7 @@ def record_wrong(conn: sqlite3.Connection, user_id: str, topic_id: str,
             "question_id, skill, stem, options_json, answer, explain, picked, qtype, "
             "answer_indices_json, picked_indices_json, created_at, last_wrong_at) "
             "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-            (rid, user_id, topic_id, section_id, tier, qid,
+            (rid, owner, topic_id, section_id, tier, qid,
              d.get("skill", ""), q.get("stem", ""),
              json.dumps(q.get("options", []), ensure_ascii=False), answer,
              d.get("explain", ""), picked, qtype, json.dumps(answer_indices),
@@ -224,6 +249,7 @@ def import_items(conn: sqlite3.Connection, user_id: str, items: list[dict],
     from app.services import wrongbook_review
     for item in items:
         wrongbook_review.require_receipt(conn, review_user_id or user_id, item)
+    owner = book_owner(user_id, conn=conn)
     tax = _taxonomy()
     valid_subjects = set(tax) | {""}
     now = today_str()
@@ -279,13 +305,13 @@ def import_items(conn: sqlite3.Connection, user_id: str, items: list[dict],
         if chapter not in chapters:
             chapter = ""
         topic_id = import_topic_id(subject, chapter)
-        # 去重键：用户 + 主题 + 题干指纹（题干相同视为同一题）
+        # 去重键：归属 + 主题 + 题干指纹（题干相同视为同一题）
         fp = hashlib.sha256(stem.encode("utf-8")).hexdigest()[:16]
-        rid = "wq_" + hashlib.sha1(f"{user_id}|{topic_id}|import|{fp}".encode()).hexdigest()[:12]
+        rid = "wq_" + hashlib.sha1(f"{owner}|{topic_id}|import|{fp}".encode()).hexdigest()[:12]
         existing = conn.execute(
             "SELECT id, review_status FROM wrong_questions WHERE id=? OR "
             "(user_id=? AND topic_id=? AND question_id=?)",
-            (rid, user_id, topic_id, fp),
+            (rid, owner, topic_id, fp),
         ).fetchone()
         if existing:
             if not overwrite or existing["review_status"] != "ready":
@@ -315,7 +341,7 @@ def import_items(conn: sqlite3.Connection, user_id: str, items: list[dict],
             "qtype, answer_text, answer_indices_json, picked_indices_json, review_status, review_reason, "
             "created_at, last_wrong_at) "
             "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-            (rid, user_id, topic_id, "import", "import", fp,
+            (rid, owner, topic_id, "import", "import", fp,
              str(it.get("skill", "")), stem,
              json.dumps(options, ensure_ascii=False), answer,
              str(it.get("explain", "")), picked, "import",
@@ -483,7 +509,7 @@ def redo(conn: sqlite3.Connection, user: sqlite3.Row, topic_id: str,
     选择题用 answers（题 id → 选项序号）；填空/解答题用 fill_answers（题 id → 答案文本，
     按归一化字符串比对）。错题行归属共享错题本，清零奖励记在「当前操作的人」账上。
     """
-    owner = book_owner(user["id"])
+    owner = book_owner(user, conn=conn)
     multi_answers = multi_answers or {}
     submitted = set(answers) | set(fill_answers or {}) | set(multi_answers)
     if submitted:

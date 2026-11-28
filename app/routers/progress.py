@@ -101,7 +101,7 @@ def submit(topic_id: str, section_id: str, body: SubmitIn, tier: str = "basic",
 
         # 答错的题写入错题本（重复答错累加次数；正常重做版块不清错，
         # 清零只能走错题本的重做流程，保证清零奖励不被刷）
-        wrongbook.record_wrong(conn, wrongbook.book_owner(user["id"]), topic_id, section_id, tier,
+        wrongbook.record_wrong(conn, wrongbook.book_owner(user, conn=conn), topic_id, section_id, tier,
                                grading.flatten_details(result),
                                wrongbook.questions_of(content))
         reflections.record_bank(conn,user['id'],topic_id,section_id,tier,

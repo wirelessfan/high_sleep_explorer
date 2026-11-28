@@ -1057,17 +1057,87 @@ def test_ai_batch_cap_five(client, auth_headers, monkeypatch):
     assert len(r.json()["results"]) == 5, "单次最多分析 5 题"
 
 
-def test_wrongbook_isolated_between_users(client):
-    """错题按用户隔离。"""
-    _make_account(client, "dad", "123456", "爸爸")
-    h1, _ = _login_as(client, "sunny")
-    h2, _ = _login_as(client, "dad")
-    _fail_one_section(client, h1)
+def test_wrongbook_isolated_between_users(client, monkeypatch):
+    """家庭成员默认共享错题本，同学/访客严格隔离；LEARN_WB_SHARED=0 时全员隔离。"""
+    _make_account(client, "dad", "12345678", "爸爸")
+    _make_account(client, "classmate01", "12345678", "同学甲")
+    _make_account(client, "classmate02", "12345678", "同学乙")
+    h_sunny, _ = _login_as(client, "sunny", "12345678")
+    h_dad, _ = _login_as(client, "dad", "12345678")
+    h_stu1, _ = _login_as(client, "classmate01", "12345678")
+    h_stu2, _ = _login_as(client, "classmate02", "12345678")
+    h_guest1 = {"Authorization": f"Bearer {client.post('/api/v1/session/guest').json()['token']}"}
+    h_guest2 = {"Authorization": f"Bearer {client.post('/api/v1/session/guest').json()['token']}"}
 
-    wb1 = client.get("/api/v1/wrongbook", headers=h1).json()
-    wb2 = client.get("/api/v1/wrongbook", headers=h2).json()
-    assert wb1["summary"]["open_total"] == 1
-    assert wb2["summary"]["open_total"] == 0
+    _fail_one_section(client, h_sunny)
+    wb_sunny = client.get("/api/v1/wrongbook", headers=h_sunny).json()
+    wb_dad = client.get("/api/v1/wrongbook", headers=h_dad).json()
+    assert wb_sunny["summary"]["open_total"] == 1
+    assert wb_dad["summary"]["open_total"] == 1, "默认家庭共享开启时 dad 与 sunny 共享错题本"
+
+    family_item = wb_sunny["items"][0]
+    family_qid = family_item["id"]
+    family_tid = family_item["topic_id"]
+
+    # 同学与访客均看不到家庭错题，且无法修改/转写/纠错/重做/调用 AI
+    for h_iso in (h_stu1, h_guest1):
+        wb_iso = client.get("/api/v1/wrongbook", headers=h_iso).json()
+        assert wb_iso["summary"]["open_total"] == 0
+        assert wb_iso["items"] == []
+        assert client.get(f"/api/v1/wrongbook/{family_tid}", headers=h_iso).json()["items"] == []
+        assert client.patch(
+            f"/api/v1/wrongbook/{family_qid}/text",
+            json={"stem": "试图篡改家庭错题"},
+            headers=h_iso,
+        ).status_code == 403
+        assert client.post(
+            f"/api/v1/wrongbook/{family_qid}/correct",
+            json={"reason": "概念没弄清", "note": "试图越权纠错家庭共享错题记录", "redo_index": family_item["answer"]},
+            headers=h_iso,
+        ).status_code == 403
+        assert client.post(
+            f"/api/v1/wrongbook/{family_tid}/redo",
+            json={"answers": {family_qid: family_item["answer"]}},
+            headers=h_iso,
+        ).status_code == 400
+        ai_res = client.post("/api/v1/wrongbook/ai", json={"ids": [family_qid]}, headers=h_iso).json()
+        assert ai_res["results"][0] == {"id": family_qid, "error": "错题不存在"}
+        assert client.post("/api/v1/wrongbook/ai/variants", json={"id": family_qid}, headers=h_iso).status_code == 404
+
+    # 两位同学之间互相隔离
+    _fail_one_section(client, h_stu1, topic_id="physics-newton")
+    wb_stu1 = client.get("/api/v1/wrongbook", headers=h_stu1).json()
+    wb_stu2 = client.get("/api/v1/wrongbook", headers=h_stu2).json()
+    assert wb_stu1["summary"]["open_total"] == 1
+    assert wb_stu2["summary"]["open_total"] == 0
+    stu1_qid = wb_stu1["items"][0]["id"]
+    assert client.patch(
+        f"/api/v1/wrongbook/{stu1_qid}/text",
+        json={"stem": "同学乙试图改同学甲"},
+        headers=h_stu2,
+    ).status_code == 403
+    assert client.post("/api/v1/wrongbook/ai", json={"ids": [stu1_qid]}, headers=h_stu2).json()["results"][0]["error"] == "错题不存在"
+    # 同学的错题也不会污染家庭错题本
+    assert client.get("/api/v1/wrongbook", headers=h_sunny).json()["summary"]["open_total"] == 1
+
+    # 两位免密访客之间互相隔离
+    _fail_one_section(client, h_guest1, topic_id="physics-energy")
+    wb_g1 = client.get("/api/v1/wrongbook", headers=h_guest1).json()
+    wb_g2 = client.get("/api/v1/wrongbook", headers=h_guest2).json()
+    assert wb_g1["summary"]["open_total"] == 1
+    assert wb_g2["summary"]["open_total"] == 0
+    g1_qid = wb_g1["items"][0]["id"]
+    assert client.patch(
+        f"/api/v1/wrongbook/{g1_qid}/text",
+        json={"stem": "访客2试图改访客1"},
+        headers=h_guest2,
+    ).status_code == 403
+    assert client.post("/api/v1/wrongbook/ai", json={"ids": [g1_qid]}, headers=h_guest2).json()["results"][0]["error"] == "错题不存在"
+
+    # LEARN_WB_SHARED=0 时家庭成员也隔离
+    monkeypatch.setenv("LEARN_WB_SHARED", "0")
+    assert client.get("/api/v1/wrongbook", headers=h_sunny).json()["summary"]["open_total"] == 0
+    assert client.get("/api/v1/wrongbook", headers=h_dad).json()["summary"]["open_total"] == 0
 
 
 def test_levels_wrong_questions_recorded(client, auth_headers):

@@ -526,3 +526,59 @@ def test_transcribe_and_update_wrong_text(client, auth, monkeypatch):
     with db.ro() as conn:
         row = conn.execute("SELECT stem, review_status FROM wrong_questions WHERE id=?", (qid,)).fetchone()
         assert row['stem'] == '求 f(x)=2cos(2x+π/3) 的最小值' and row['review_status'] == 'ready'
+
+
+def test_import_image_subdirectory_transcribe_and_traversal_blocked(client, auth, monkeypatch, tmp_path):
+    """/wrongbook/import/image 返回带 <user_id>/ 的路径后可正常转写，且严格拦截 ../ 路径穿越。"""
+    from app.routers import wrongbook as wb_router
+    from app.services import ai_client
+
+    img_dir = tmp_path / "wb_imgs"
+    monkeypatch.setattr(wb_router, "_IMAGES_DIR", img_dir)
+    monkeypatch.setattr(wb_router, "_WEB_PREFIX", "/wb-images")
+
+    uid = _uid(client, auth)
+    up = client.post("/api/v1/wrongbook/import/image", json={"image": TINY_JPEG}, headers=auth)
+    assert up.status_code == 200
+    rel_web_path = up.json()["path"]
+    assert rel_web_path.startswith(f"/wb-images/{uid}/")
+
+    qid = "wq_import_subdir"
+    with db.tx() as conn:
+        conn.execute(
+            "INSERT INTO wrong_questions(id,user_id,topic_id,section_id,tier,question_id,source,stem,options_json,answer,picked,explain,image_path,review_status,review_reason,created_at,last_wrong_at) "
+            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (qid, uid, "wb-math-trigonometry", "import", "import", "fp_sub", "import",
+             "原图待转录", "[]", -1, -1, "", rel_web_path, "needs_transcription", "待补录",
+             "2026-01-01T00:00:00", "2026-01-01T00:00:00"),
+        )
+        # 直接验证 _load_wrong_image_b64 支持 <user_id>/<name> 并拒绝路径穿越
+        assert wb_router._load_wrong_image_b64(conn, rel_web_path) == TINY_JPEG
+        # 构造目录外文件，验证 ../ 无法越权读取
+        secret = tmp_path / "secret.jpg"
+        secret.write_bytes(b"\xff\xd8\xff\xe0outside")
+        assert wb_router._load_wrong_image_b64(conn, "/wb-images/../secret.jpg") is None
+        assert wb_router._load_wrong_image_b64(conn, f"/wb-images/{uid}/../../secret.jpg") is None
+        assert wb_router._load_wrong_image_b64(conn, "/assets/wrongbook/../../secret.jpg") is None
+
+    monkeypatch.setattr(ai_client, "enabled", lambda: True)
+    monkeypatch.setattr(ai_client, "recognize", lambda img, conn=None: {
+        "questions": [{"stem": "已知 sin α = 1/2，求 cos 2α", "options": ["A. 1/2", "B. -1/2"], "answer_text": "A"}],
+        "raw_text": "已知 sin α = 1/2，求 cos 2α",
+    })
+    r = client.post(f"/api/v1/wrongbook/{qid}/transcribe", headers=auth)
+    assert r.status_code == 200
+    assert r.json()["stem"] == "已知 sin α = 1/2，求 cos 2α"
+
+    # 路径穿越路径即使落库，/transcribe 也会返回 400（找不到合法原图）
+    qid_bad = "wq_import_traversal"
+    with db.tx() as conn:
+        conn.execute(
+            "INSERT INTO wrong_questions(id,user_id,topic_id,section_id,tier,question_id,source,stem,options_json,answer,picked,explain,image_path,review_status,review_reason,created_at,last_wrong_at) "
+            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (qid_bad, uid, "wb-math-trigonometry", "import", "import", "fp_bad", "import",
+             "原图待转录", "[]", -1, -1, "", f"/wb-images/{uid}/../../secret.jpg", "needs_transcription", "待补录",
+             "2026-01-01T00:00:00", "2026-01-01T00:00:00"),
+        )
+    r_bad = client.post(f"/api/v1/wrongbook/{qid_bad}/transcribe", headers=auth)
+    assert r_bad.status_code == 400
