@@ -22,6 +22,21 @@ export const ESSAYS = [
     featured: true,
     ready: true,
   },
+  {
+    slug: 'phone-harmony',
+    route: '#/essays/phone-harmony',
+    emoji: '📱',
+    kicker: '成长与自律 · 亲子共读 · 可打印收藏版',
+    title: '别把手机当敌人，也别让它当老板：高中生与智能手机的和平共处指南',
+    lead: '每个时代都有属于自己的诱惑。智能手机不是洪水猛兽，真正决定我们走多远的，是谁握着方向盘：是我们在用手机，还是算法在用我们。',
+    date: '2026-11-28',
+    tag: '成长自律',
+    tags: ['手机自律', '多巴胺管理', '时间掌控', '亲子共读'],
+    sections: ['停不下来不是你的错', '算清时间与多巴胺账', '给手机分好三个工位', '五个好玩的控机机关', '投进让你发光的事', '三句和平公约与手账'],
+    featured: false,
+    isNew: true,
+    ready: true,
+  },
 ];
 
 export function essayBySlug(slug) {

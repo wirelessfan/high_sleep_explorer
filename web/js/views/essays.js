@@ -44,7 +44,12 @@ function articleCard(essay) {
           style: 'font-size:10px;font-weight:900;color:#b45309;background:#fffbeb;border:1px solid #fcd34d;border-radius:999px;padding:2px 8px',
           text: '专栏首篇',
         })
-        : null,
+        : essay.isNew
+          ? el('span', {
+            style: 'font-size:10px;font-weight:900;color:#0f766e;background:#f0fdfa;border:1px solid #99f6e4;border-radius:999px;padding:2px 8px',
+            text: '最新上线',
+          })
+          : null,
     ]),
     el('h3', { style: 'margin-top:11px', text: essay.title }),
     el('div', { class: 'lead', text: essay.lead }),
@@ -135,6 +140,10 @@ export async function renderEssay(view, params) {
   if (essay && essay.slug === 'intuition') {
     const { renderIntuitionArticle } = await import('./intuition-article.js');
     return renderIntuitionArticle(view);
+  }
+  if (essay && essay.slug === 'phone-harmony') {
+    const { renderPhoneHarmonyArticle } = await import('./phone-harmony-article.js');
+    return renderPhoneHarmonyArticle(view);
   }
   const root = el('div', { class: 'stack' });
   root.appendChild(el('div', { class: 'topbar' }, [
