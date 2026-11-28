@@ -30,8 +30,12 @@ ASSETS_DIR = BASE_DIR / "assets"
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     db.init_db()
+    wrongbook.recover_stale_photo_jobs(all_processing=True)
     content_loader.clear_cache()
-    yield
+    try:
+        yield
+    finally:
+        wrongbook.wait_photo_jobs(timeout=5.0)
 
 
 app = FastAPI(

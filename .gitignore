@@ -66,3 +66,6 @@ build/
 
 # 部署时生成的构建信息（每台机器不同，不入库）
 BUILD_INFO.json
+
+# 微信开发者工具本机私有配置
+miniprogram/project.private.config.json

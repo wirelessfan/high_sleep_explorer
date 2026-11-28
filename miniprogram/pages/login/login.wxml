@@ -1,0 +1,25 @@
+<view class="wrap">
+  <view class="card">
+    <view class="title">错题快录</view>
+    <view class="muted sub">拍照 → AI 审核 → 录入网站错题本</view>
+
+    <input
+      class="field"
+      placeholder="账号（网站登录账号）"
+      value="{{username}}"
+      bindinput="onInputUsername"
+    />
+    <input
+      class="field"
+      password
+      placeholder="密码"
+      value="{{password}}"
+      bindinput="onInputPassword"
+    />
+
+    <button class="btn-primary submit" loading="{{loading}}" bindtap="submit">
+      登录
+    </button>
+    <view class="muted tip">登录状态保留 7 天，失效后会自动回到本页</view>
+  </view>
+</view>

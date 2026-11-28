@@ -1,0 +1,4 @@
+{
+  "desc": "错题快录不对外提供索引",
+  "rules": [{ "action": "disallow", "page": "*" }]
+}

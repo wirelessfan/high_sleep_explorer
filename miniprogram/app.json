@@ -1,0 +1,27 @@
+{
+  "pages": [
+    "pages/capture/capture",
+    "pages/jobs/jobs",
+    "pages/list/list",
+    "pages/result/result",
+    "pages/login/login"
+  ],
+  "window": {
+    "navigationBarBackgroundColor": "#1d4ed8",
+    "navigationBarTextStyle": "white",
+    "navigationBarTitleText": "错题快录",
+    "backgroundColor": "#f5f6fa"
+  },
+  "tabBar": {
+    "color": "#8a8f99",
+    "selectedColor": "#1d4ed8",
+    "backgroundColor": "#ffffff",
+    "list": [
+      { "pagePath": "pages/capture/capture", "text": "拍照录入" },
+      { "pagePath": "pages/jobs/jobs", "text": "审核任务" },
+      { "pagePath": "pages/list/list", "text": "错题本" }
+    ]
+  },
+  "style": "v2",
+  "sitemapLocation": "sitemap.json"
+}

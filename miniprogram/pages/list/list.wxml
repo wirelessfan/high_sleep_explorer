@@ -1,0 +1,44 @@
+<view class="card account-bar">
+  <text class="account-name">当前账号：{{nickname}}</text>
+  <text class="switch-link" bindtap="logout">切换账号</text>
+</view>
+
+<view class="card" wx:if="{{!items.length && !loading}}">
+  <view class="empty">
+    <view class="empty-icon">📚</view>
+    <view>错题本是空的</view>
+    <view class="muted">拍照录入并通过审核的错题会出现在这里</view>
+  </view>
+</view>
+
+<view class="card" wx:if="{{items.length}}">
+  <view class="topic" wx:for="{{topics}}" wx:key="topic_id">
+    <text class="topic-name">{{item.title}}</text>
+    <text class="muted">待清零 {{item.open}} · 待复核 {{item.pending}}</text>
+  </view>
+</view>
+
+<view
+  class="card item {{item.isDuplicate ? 'item-dup' : ''}}"
+  wx:for="{{items}}"
+  wx:key="id"
+>
+  <view class="item-head">
+    <view class="badge {{item.reviewBadge}}">{{item.reviewLabel}}</view>
+    <text class="muted">{{item.topicTitle}}{{item.subject ? ' · ' + item.subject : ''}}</text>
+    <text class="badge badge-grey dup-count" wx:if="{{!item.isDuplicate && item.duplicateCount > 0}}">含 {{item.duplicateCount}} 条重复</text>
+    <text class="muted wrong" wx:if="{{!item.isDuplicate && item.wrongCount > 1}}">错 {{item.wrongCount}} 次</text>
+  </view>
+  <block wx:if="{{item.isDuplicate}}">
+    <view class="muted dup-ref">与「{{item.duplicateOfTitle || '主记录'}}」题目相同</view>
+    <view class="stem stem-dup">{{item.stem}}</view>
+  </block>
+  <block wx:else>
+    <view class="stem">{{item.stem}}</view>
+    <view class="muted skill" wx:if="{{item.skill}}">考点：{{item.skill}}</view>
+  </block>
+</view>
+
+<view class="muted foot" wx:if="{{usedToday !== null}}">
+  今日 AI 调用 {{usedToday}} 次{{duplicateTotal ? ' · 已标记 ' + duplicateTotal + ' 条重复题目' : ''}} · 下拉刷新
+</view>

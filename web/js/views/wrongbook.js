@@ -216,12 +216,15 @@ export async function renderWrongbook(view) {
     ]));
   }
 
-  /* ---- 按主题分组 ---- */
+  /* ---- 按主题分组（重复题单独归入 duplicates，仅展示紧凑标识） ---- */
   const byTopic = {};
   data.items.forEach((it) => {
     const key = it.topic_id;
-    const group = byTopic[key] = byTopic[key] || { title: it.topic_title, subject: it.subject, items: [], pending: [] };
-    (it.review_status === 'ready' ? group.items : group.pending).push(it);
+    const group = byTopic[key] = byTopic[key] || {
+      title: it.topic_title, subject: it.subject, items: [], pending: [], duplicates: [],
+    };
+    if (it.is_duplicate) group.duplicates.push(it);
+    else (it.review_status === 'ready' ? group.items : group.pending).push(it);
   });
 
   function updateUsage(task, result) {
@@ -236,36 +239,43 @@ export async function renderWrongbook(view) {
   // paintAi 已提升到模块级（showTopicSheet 也用它）
 
   const summary = data.summary;
+  const dupTotal = data.duplicate_count || 0;
   root.appendChild(el('div', { class: 'section-head' }, [
     el('h3', { text: '待清零' }),
-    el('span', { class: 'hint', text: `${summary.open_total} 题 · 清零一个主题 +${summary.clear_bonus} 分` }),
+    el('span', { class: 'hint', text: `${summary.open_total} 题${dupTotal ? ` · 已折叠 ${dupTotal} 条重复` : ''} · 清零一个主题 +${summary.clear_bonus} 分` }),
   ]));
 
   for (const [tid, group] of Object.entries(byTopic)) {
     const items = group.items;
     const pendingItems = group.pending;
+    const dupItems = group.duplicates;
     const card = el('section', { class: 'panel', style: 'padding:14px' });
 
+    const counts = [];
+    if (items.length) counts.push(`${items.length} 题待清`);
+    if (pendingItems.length) counts.push(`${pendingItems.length} 题待补录`);
+    if (dupItems.length) counts.push(`${dupItems.length} 题重复`);
     card.appendChild(el('div', { class: 'row-between', style: 'margin-bottom:10px' }, [
       el('div', { class: 'row', style: 'gap:8px' }, [
         el('span', { class: `chip ${SUBJECT_CLASS[group.subject] || ''}`, text: subjectLabel(group.subject) }),
         el('span', { style: 'font-size:13px;font-weight:800', text: group.title }),
       ]),
-      el('span', { style: 'font-size:12px;font-weight:800;color:#b45309', text: `${items.length} 题待清${pendingItems.length ? ` · ${pendingItems.length} 题待补录` : ''}` }),
+      el('span', { style: 'font-size:12px;font-weight:800;color:#b45309', text: counts.join(' · ') || '0 题' }),
     ]));
 
     const preview = el('div', { class: 'stack', style: 'gap:7px' });
     items.slice(0, 3).forEach((it) => {
+      const dupTag = it.duplicate_count > 0 ? ` [含${it.duplicate_count}条重复]` : '';
       preview.appendChild(el('div', {
         style: 'font-size:11.5px;color:#6b5b52;background:#fdf8f0;border-radius:9px;padding:8px 10px;' +
           'overflow:hidden;text-overflow:ellipsis;white-space:nowrap',
-        text: `${it.review_status === 'ready' ? it.skill || '未分类' : '待补录'} · ${questionText(it.stem).slice(0, 40)}`,
+        text: `${it.review_status === 'ready' ? it.skill || '未分类' : '待补录'}${dupTag} · ${questionText(it.stem).slice(0, 40)}`,
       }));
     });
     if (items.length > 3) {
       preview.appendChild(el('div', { style: 'font-size:11px;color:#b6a498', text: `… 共 ${items.length} 题` }));
     }
-    card.appendChild(preview);
+    if (preview.children.length) card.appendChild(preview);
 
     const editable = items.filter(it => it.can_edit !== false);
     if (editable.length) card.appendChild(el('button', {
@@ -292,6 +302,21 @@ export async function renderWrongbook(view) {
               onclick: () => openPendingEditor(it, view),
             }),
       ]));
+    });
+    dupItems.forEach((it) => {
+      const box = el('details', {
+        style: 'margin-top:8px;padding:8px 10px;border-left:3px solid #cbd5e1;background:#f8fafc;border-radius:8px;font-size:12px;color:#64748b',
+      }, [
+        el('summary', {
+          style: 'cursor:pointer;list-style:none;display:flex;align-items:center;gap:6px;flex-wrap:wrap',
+        }, [
+          el('span', { style: 'font-size:10.5px;font-weight:800;color:#475569;background:#e2e8f0;border-radius:6px;padding:2px 7px', text: '重复题目' }),
+          el('span', { style: 'color:#475569', text: `主记录在「${it.duplicate_of_title || '其他主题'}」` }),
+          el('span', { style: 'font-size:11px;color:#94a3b8;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%', text: questionText(it.stem).slice(0, 36) }),
+        ]),
+        el('div', { style: 'margin-top:6px;color:#475569;line-height:1.6;white-space:pre-line', text: questionText(it.stem) }),
+      ]);
+      card.appendChild(box);
     });
 
     root.appendChild(card);

@@ -1,0 +1,49 @@
+page {
+  background: #f5f6fa;
+  font-size: 28rpx;
+  color: #262a33;
+}
+
+.card {
+  background: #ffffff;
+  border-radius: 16rpx;
+  padding: 24rpx;
+  margin: 20rpx 24rpx;
+  box-shadow: 0 2rpx 8rpx rgba(20, 40, 90, 0.06);
+}
+
+.btn-primary {
+  background: #1d4ed8;
+  color: #fff;
+  border-radius: 12rpx;
+  font-size: 30rpx;
+}
+
+.btn-primary[disabled] {
+  background: #9db4e8;
+  color: #f0f3fa;
+}
+
+.btn-ghost {
+  background: #eef2fe;
+  color: #1d4ed8;
+  border-radius: 12rpx;
+  font-size: 28rpx;
+}
+
+.badge {
+  display: inline-block;
+  padding: 4rpx 16rpx;
+  border-radius: 8rpx;
+  font-size: 22rpx;
+  line-height: 1.5;
+}
+
+.badge-processing { background: #fff4d6; color: #b7791f; }
+.badge-saved { background: #e2f7e8; color: #1f8a4c; }
+.badge-review { background: #ffe8e0; color: #c2410c; }
+.badge-pending { background: #fde2e2; color: #c53030; }
+.badge-ready { background: #e2f7e8; color: #1f8a4c; }
+.badge-grey { background: #eceff4; color: #6b7280; }
+
+.muted { color: #8a8f99; font-size: 24rpx; }

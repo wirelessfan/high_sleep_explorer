@@ -1,0 +1,46 @@
+.empty {
+  text-align: center;
+  padding: 60rpx 0;
+  line-height: 1.9;
+}
+
+.empty-icon {
+  font-size: 64rpx;
+}
+
+.job-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.job-info {
+  margin-top: 16rpx;
+  line-height: 1.7;
+}
+
+.note-tag {
+  color: #6b7280;
+  font-size: 24rpx;
+}
+
+.error {
+  margin-top: 10rpx;
+  color: #c53030;
+}
+
+.reason {
+  margin-top: 12rpx;
+  line-height: 1.6;
+}
+
+.retry {
+  margin-top: 16rpx;
+  width: 320rpx;
+  font-size: 26rpx;
+}
+
+.action {
+  margin-top: 12rpx;
+  color: #1d4ed8;
+}

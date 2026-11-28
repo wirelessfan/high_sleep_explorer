@@ -10,6 +10,7 @@
 """
 from __future__ import annotations
 
+from difflib import SequenceMatcher
 import hashlib
 import json
 import re
@@ -719,3 +720,135 @@ def ai_used_by_task(conn: sqlite3.Connection, user_id: str) -> dict[str, int]:
         (user_id, today_str()),
     ).fetchall()
     return {r["task"]: r["n"] for r in rows}
+
+
+# ---------- 重复错题识别与主从标注（无损展示，不删库） ----------
+
+_SUP_TRANS = str.maketrans("⁰¹²³⁴⁵⁶⁷⁸⁹", "0123456789")
+_OP_TRANS = str.maketrans({
+    "−": "-", "－": "-", "—": "-", "–": "-",
+    "＋": "+", "＝": "=", "×": "*", "·": "*", "∗": "*", "÷": "/",
+    "（": "(", "）": ")", "【": "[", "】": "]",
+})
+_REVIEW_PRIORITY = {"ready": 0, "needs_review": 1, "needs_transcription": 2}
+
+
+def _norm_stem_for_dedup(stem: str) -> str:
+    """对题干做数学符号、上标、题号前缀与标点归一，仅用于重复题聚类。"""
+    s = (stem or "").strip().lower()
+    # 先剥离句首/标点后独立子题号 (1) (2) (3)，避免误伤 f(2) 或坐标 (1,2)
+    s = re.sub(r"(?:^|(?<=[\s。；：:.,!?！？]))[（(]\d{1,2}[）)]\s*", "", s)
+    # 剥离题型标题、多选标注与题号前缀
+    s = re.sub(r"^(?:[（(]?多选[）)]?|题型[一二三四五六七八九十\d]+[^:：]*[:：]|第?\d+[题.、)]\s*)+", "", s)
+    # 紧跟字母/数字/右括号的上标数字统一转为 ^n（如 sin²x → sin^2x）
+    s = re.sub(r"([a-z)\d])([⁰¹²³⁴⁵⁶⁷⁸⁹]+)", lambda m: m.group(1) + "^" + m.group(2).translate(_SUP_TRANS), s)
+    s = s.translate(_SUP_TRANS).translate(_OP_TRANS)
+    s = s.replace("\\pi", "π")
+    s = re.sub(r"\\sqrt\{([^}]+)\}", r"√(\1)", s)
+    s = re.sub(r"√\((\d+)\)", r"√\1", s)
+    s = re.sub(r"\(\s*\)", "", s)
+    s = re.sub(r"_+", "", s)
+    s = re.sub(r"[\s，。、；：！？,.;:!?\"'‘’“”`~]+", "", s)
+    return s
+
+
+def _extract_core_expr(norm: str) -> str:
+    """提取题干中最后一个核心函数表达式（如 f(x)=...），防止同模板不同小题误合并。"""
+    matches = list(re.finditer(r"f\(x\)=[^\u4e00-\u9fff]{6,}", norm))
+    return matches[-1].group(0) if matches else ""
+
+
+def _are_duplicate_items(a: dict, b: dict, na: str, nb: str) -> bool:
+    sa, sb = a.get("subject") or "", b.get("subject") or ""
+    if sa and sb and sa != sb and "cross" not in (sa, sb):
+        return False
+    if len(na) < 8 or len(nb) < 8:
+        return False
+    if na == nb:
+        return True
+    # 数字序列不一致视为改数变式题，不合并为重复
+    if re.findall(r"\d+(?:\.\d+)?", na) != re.findall(r"\d+(?:\.\d+)?", nb):
+        return False
+    ea, eb = _extract_core_expr(na), _extract_core_expr(nb)
+    if ea and eb and ea != eb:
+        return False
+    ratio = SequenceMatcher(None, na, nb).ratio()
+    if ratio >= 0.85:
+        return True
+    if ea and eb and ea == eb and ratio >= 0.65:
+        return True
+    return False
+
+
+def _primary_rank(item: dict) -> tuple:
+    """主记录选择优先级：已审核就绪 > 有标准答案 > 有解析推导 > 非拍照入库 > 未清零 > id 稳定排序。"""
+    rv = _REVIEW_PRIORITY.get(item.get("review_status") or "", 3)
+    has_ans = 0 if (
+        (isinstance(item.get("answer"), int) and item["answer"] >= 0)
+        or bool(item.get("answer_indices"))
+        or bool((item.get("answer_text") or "").strip())
+    ) else 1
+    has_explain = 0 if ((item.get("explain") or "").strip() or (item.get("derivation") or "").strip()) else 1
+    src_rank = 1 if item.get("source") == "photo" else 0
+    st_rank = 0 if item.get("status", "open") == "open" else 1
+    return (rv, has_ans, has_explain, src_rank, st_rank, item.get("id") or "")
+
+
+def annotate_duplicates(items: list[dict]) -> list[dict]:
+    """就地为错题列表标注主/重复关系（不删除任何记录）。
+
+    每个元素补齐：
+    - is_duplicate: bool
+    - duplicate_of: 主记录 id（主/唯一题为空串）
+    - duplicate_of_title: 主记录所属主题标题（主/唯一题为空串）
+    - duplicate_count: 主记录下挂的重复条数（非主记录为 0）
+    - duplicate_ids: 主记录下挂的重复 id 列表（非主记录为空列表）
+    """
+    n = len(items)
+    for it in items:
+        it["is_duplicate"] = False
+        it["duplicate_of"] = ""
+        it["duplicate_of_title"] = ""
+        it["duplicate_count"] = 0
+        it["duplicate_ids"] = []
+    if n < 2:
+        return items
+
+    norms = [_norm_stem_for_dedup(it.get("stem", "")) for it in items]
+    parent = list(range(n))
+
+    def find(x: int) -> int:
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    for i in range(n):
+        if len(norms[i]) < 8:
+            continue
+        for j in range(i + 1, n):
+            if find(i) == find(j):
+                continue
+            if _are_duplicate_items(items[i], items[j], norms[i], norms[j]):
+                parent[find(j)] = find(i)
+
+    groups: dict[int, list[int]] = {}
+    for i in range(n):
+        groups.setdefault(find(i), []).append(i)
+
+    for idxs in groups.values():
+        if len(idxs) < 2:
+            continue
+        idxs.sort(key=lambda idx: _primary_rank(items[idx]))
+        primary = items[idxs[0]]
+        dup_ids = []
+        primary_title = primary.get("topic_title") or primary.get("topic_id") or ""
+        for idx in idxs[1:]:
+            dup = items[idx]
+            dup["is_duplicate"] = True
+            dup["duplicate_of"] = primary.get("id", "")
+            dup["duplicate_of_title"] = primary_title
+            dup_ids.append(dup.get("id", ""))
+        primary["duplicate_count"] = len(dup_ids)
+        primary["duplicate_ids"] = dup_ids
+    return items

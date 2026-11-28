@@ -1,0 +1,58 @@
+<image wx:if="{{imageSrc}}" class="origin" src="{{imageSrc}}" mode="widthFix" />
+
+<view class="card" wx:if="{{state === 'manual_review'}}">
+  <view class="state-line">AI 核对时发现修订，请逐题确认后入库：</view>
+  <view class="q card-inner" wx:for="{{questions}}" wx:key="itemIndex">
+    <view class="q-head">
+      <checkbox-group bindchange="onToggleInclude" data-index="{{item.itemIndex}}">
+        <checkbox value="on" checked="{{item.include}}" />
+      </checkbox-group>
+      <view class="q-no">第 {{item.questionNo}} 题</view>
+      <picker mode="selector" range="{{qtypeLabels}}" range-key="label" data-index="{{item.itemIndex}}" bindchange="onPickQtype">
+        <view class="mini-pick">{{qtypeLabels[item.qtypeIndex].label}} ▾</view>
+      </picker>
+      <picker mode="selector" range="{{subjects}}" range-key="label" data-index="{{item.itemIndex}}" bindchange="onPickSubject">
+        <view class="mini-pick">{{item.subjectIndex >= 0 ? subjects[item.subjectIndex].label : '学科'}} ▾</view>
+      </picker>
+    </view>
+
+    <textarea class="stem" value="{{item.stem}}" maxlength="4000"
+      data-index="{{item.itemIndex}}" bindinput="onStemInput" />
+
+    <block wx:if="{{item.qtype === 'choice'}}">
+      <view class="opt" wx:for="{{item.options}}" wx:for-item="opt" wx:for-index="optIdx" wx:key="optIdx">
+        <text class="opt-letter">{{optIdx === 0 ? 'A' : optIdx === 1 ? 'B' : optIdx === 2 ? 'C' : optIdx === 3 ? 'D' : optIdx + 1}}</text>
+        <input class="opt-input" value="{{opt}}" data-index="{{item.itemIndex}}" data-opt="{{optIdx}}" bindinput="onOptionInput" />
+      </view>
+      <view class="opt-ops">
+        <text class="op" data-index="{{item.itemIndex}}" bindtap="addOption">＋ 加选项</text>
+        <text class="op" data-index="{{item.itemIndex}}" bindtap="removeOption">－ 减选项</text>
+        <picker class="answer-pick" mode="selector" range="{{item.options}}" data-index="{{item.itemIndex}}" bindchange="onPickAnswer">
+          <view>标准答案：{{item.answerIndex >= 0 ? (letters[item.answerIndex] || item.answerIndex + 1) : '未设置'}} ▾</view>
+        </picker>
+      </view>
+    </block>
+
+    <block wx:else>
+      <input class="opt-input ans" placeholder="正确答案（填空/解答可留空）"
+        value="{{item.answerText}}" data-index="{{item.itemIndex}}" bindinput="onAnswerTextInput" />
+    </block>
+
+    <view class="muted warn" wx:if="{{item.uncertain.length}}">不确定位置：{{item.uncertain}}</view>
+    <view class="muted warn" wx:if="{{item.needsImage}}">含图形，题干已标注「见原图」</view>
+  </view>
+
+  <view class="muted summary" wx:if="{{submitSummary}}">{{submitSummary}}</view>
+  <button class="btn-primary" loading="{{submitting}}" bindtap="submit">保存勾选题目入库</button>
+</view>
+
+<view class="card" wx:elif="{{state === 'saved' || state === 'verified'}}">
+  <view class="state-line ok">{{saveMode === 'human' ? '✅ 已人工复核并入库错题本' : '✅ AI 核对一致，已自动入库错题本'}}</view>
+  <view class="q simple" wx:for="{{questions}}" wx:key="itemIndex">
+    <view class="q-no">第 {{item.questionNo}} 题（{{qtypeLabels[item.qtypeIndex].label}}）</view>
+    <view class="stem-text">{{item.stem}}</view>
+  </view>
+  <view class="muted" wx:if="{{saveResults}}">
+    共入库 {{saveResults.length}} 道题，可在「错题本」标签页查看
+  </view>
+</view>

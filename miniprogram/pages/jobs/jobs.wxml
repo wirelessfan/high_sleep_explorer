@@ -1,0 +1,38 @@
+<view class="card" wx:if="{{!jobs.length && !loading}}">
+  <view class="empty">
+    <view class="empty-icon">📷</view>
+    <view>还没有审核任务</view>
+    <view class="muted">回「拍照录入」页提交一张试卷照片</view>
+  </view>
+</view>
+
+<view
+  class="card job"
+  wx:for="{{jobs}}"
+  wx:key="job_id"
+  data-id="{{item.job_id}}"
+  bindtap="openJob"
+>
+  <view class="job-head">
+    <view class="badge {{item.badge}}">{{item.label}}</view>
+    <view class="muted">任务 {{item.job_id.slice(-6)}}</view>
+  </view>
+  <view class="job-info">
+    <text wx:if="{{item.subject}}">学科 {{item.subject}}　</text>
+    <text wx:if="{{item.questionCount}}">识别 {{item.questionCount}} 道题　</text>
+    <text wx:if="{{item.note}}" class="note-tag">提示词：{{item.note}}</text>
+  </view>
+  <view class="muted error" wx:if="{{item.error}}">{{item.error}}</view>
+  <view class="muted reason" wx:if="{{item.state === 'pending' && item.reasons}}">未通过原因：{{item.reasons}}</view>
+  <view class="muted reason" wx:if="{{item.state === 'manual_review' && item.reasons}}">修订说明：{{item.reasons}}</view>
+  <view class="muted reason" wx:if="{{item.state === 'pending' && item.warnings}}">识图提示：{{item.warnings}}</view>
+  <button
+    class="btn-ghost retry"
+    wx:if="{{item.state === 'pending'}}"
+    loading="{{item.retrying}}"
+    data-id="{{item.job_id}}"
+    catchtap="retryJob"
+  >重试识图确认</button>
+  <view class="muted action" wx:if="{{item.state === 'manual_review'}}">点此复核编辑后入库 →</view>
+  <view class="muted action" wx:elif="{{item.state === 'saved' || item.state === 'verified'}}">查看入库结果 →</view>
+</view>

@@ -1,0 +1,39 @@
+<view class="card">
+  <view class="hint">拍一张试卷或错题页，写上提示词（可选），提交后服务器后台自动识图、拆题、核对并录入错题本。</view>
+
+  <view class="row" wx:if="{{subjects.length}}">
+    <picker class="picker" mode="selector" range="{{subjects}}" range-key="label" value="{{subjectIndex}}" bindchange="onPickSubject">
+      <view class="pick-value">{{subjectIndex >= 0 ? subjects[subjectIndex].label : '选学科'}} ▾</view>
+    </picker>
+    <picker class="picker" mode="selector" range="{{chapters}}" range-key="label" value="{{chapterIndex}}" bindchange="onPickChapter" disabled="{{!chapters.length}}">
+      <view class="pick-value">{{chapterIndex >= 0 ? chapters[chapterIndex].label : '选章节（可选）'}} ▾</view>
+    </picker>
+  </view>
+
+  <view class="load-error" wx:if="{{loadError}}">
+    <text>学科列表加载失败：{{loadError}}</text>
+    <button class="btn-ghost retry" bindtap="retryLoad">重试</button>
+  </view>
+
+  <textarea
+    class="note"
+    placeholder="提示词（可选）：如“只录第 3、5 题”“第二页只有两道大题”"
+    value="{{note}}"
+    maxlength="200"
+    bindinput="onNoteInput"
+  ></textarea>
+  <view class="muted count">{{note.length}}/200</view>
+
+  <image wx:if="{{previewPath}}" class="preview" src="{{previewPath}}" mode="aspectFit" />
+
+  <button class="btn-primary upload" loading="{{uploading}}" bindtap="chooseAndUpload">
+    {{uploading ? '处理中…' : '📷 拍照 / 从相册选图'}}
+  </button>
+  <view class="muted status" wx:if="{{statusText}}">{{statusText}}</view>
+  <view class="muted status" wx:if="{{usedToday !== null}}">今日识图额度：{{usedToday}} 次</view>
+</view>
+
+<view class="card links">
+  <button class="btn-ghost" bindtap="goJobs">查看审核任务</button>
+  <button class="btn-ghost" bindtap="goList">错题本</button>
+</view>

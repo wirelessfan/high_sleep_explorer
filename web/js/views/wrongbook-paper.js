@@ -62,7 +62,7 @@ export async function renderWrongbookPaper(view) {
     el('button', { class: 'btn sm', text: '🖨️ 打印 / 存 PDF', onclick: () => window.print() }),
   ]));
 
-  const printable = allItems.filter((i) => i.review_status !== 'needs_transcription');
+  const printable = allItems.filter((i) => i.review_status !== 'needs_transcription' && !i.is_duplicate);
   const skipped = allItems.length - printable.length;
   const subjectLabel = (id) => (id === 'ALL' ? '综合' : (SUBJECT_LABEL[id] || id || '未分类'));
   const subjects = [...new Set(printable.map((i) => i.subject || '未分类'))];

@@ -3,8 +3,11 @@ from __future__ import annotations
 
 import base64
 import binascii
+from concurrent.futures import Future, ThreadPoolExecutor, wait as wait_futures
 import json
 import hashlib
+import logging
+import threading
 import time
 from datetime import date, datetime, timedelta
 import os
@@ -12,6 +15,7 @@ import re
 import sqlite3
 import uuid
 from pathlib import Path
+from typing import Mapping
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
@@ -21,6 +25,13 @@ from app.services import reflections
 from app import content_loader, db
 from app.routers.session import current_user
 from app.services import ai_client, ai_config, events, wrongbook, wrongbook_review
+
+_logger = logging.getLogger(__name__)
+_PHOTO_LEASE_SECONDS = 900
+_PHOTO_WORKERS = max(1, int(os.environ.get("LEARN_PHOTO_WORKERS", "2")))
+_photo_pool = ThreadPoolExecutor(max_workers=_PHOTO_WORKERS, thread_name_prefix="photo-job")
+_photo_futures_lock = threading.Lock()
+_photo_futures: set[Future] = set()
 
 router = APIRouter(tags=["wrongbook"])
 
@@ -80,12 +91,14 @@ def get_wrongbook(user: sqlite3.Row = Depends(current_user)):
             for it in wrongbook.topic_items(conn, owner, t["topic_id"], viewer_id=user["id"]):
                 if it["status"] == "open" or it["review_status"] != "ready":
                     items.append({**it, "topic_title": t["title"], "subject": t["subject"]})
+        wrongbook.annotate_duplicates(items)
         used_by_task = wrongbook.ai_used_by_task(conn, user["id"])
         ai_state = {**ai_client.config_public(conn), "used_by_task": used_by_task,
                     "used_today": sum(used_by_task.values())}
     return {
         "summary": st,
         "items": items,
+        "duplicate_count": sum(1 for it in items if it["is_duplicate"]),
         "ai": ai_state,
     }
 
@@ -411,6 +424,8 @@ class PhotoIn(BaseModel):
     chapter: str = Field(default="", max_length=32)
     skill: str = Field(default="", max_length=64)
     shared_readonly: bool = False
+    note: str = Field(default="", max_length=200)
+    async_mode: bool = False
 
 
 class PhotoAnalyzeIn(BaseModel):
@@ -499,12 +514,100 @@ def _photo_quota(conn: sqlite3.Connection, user_id: str, task: str) -> None:
         )
 
 
+def _parse_json_obj(raw: str | None) -> dict:
+    try:
+        parsed = json.loads(raw or "{}")
+        return parsed if isinstance(parsed, dict) else {}
+    except (ValueError, TypeError):
+        return {}
+
+
+def _discard_photo_future(fut: Future) -> None:
+    with _photo_futures_lock:
+        _photo_futures.discard(fut)
+
+
+def _submit_photo_job(job_id: str, lease: str, user_data: dict, image_url: str, metadata: dict) -> Future:
+    fut = _photo_pool.submit(_process_photo_job, job_id, lease, user_data, image_url, metadata)
+    with _photo_futures_lock:
+        _photo_futures.add(fut)
+    fut.add_done_callback(_discard_photo_future)
+    return fut
+
+
+def wait_photo_jobs(timeout: float = 5.0) -> None:
+    """等待在途后台识图任务完成（测试收尾与优雅停机用）。"""
+    with _photo_futures_lock:
+        pending = list(_photo_futures)
+    if pending:
+        wait_futures(pending, timeout=timeout)
+
+
+def recover_stale_photo_jobs(*, all_processing: bool = False, user_id: str | None = None) -> int:
+    """回收孤儿或租约已过期的 processing 任务，避免轮询端永久卡在「审核中」。
+
+    - all_processing=True：仅在单 worker 服务启动时调用，所有残留 processing 均已无活线程。
+    - all_processing=False：仅回收 lease_until <= now 的过期租约。
+    """
+    now = time.time()
+    reason = "服务重启，识图任务已中断，请点击重试" if all_processing else "识图任务超时，请点击重试"
+    where = ["state='processing'"]
+    params: list = []
+    if not all_processing:
+        where.append("lease_until<=?")
+        params.append(now)
+    if user_id:
+        where.append("user_id=?")
+        params.append(user_id)
+    sql = f"SELECT id, result_json FROM photo_jobs WHERE {' AND '.join(where)}"
+    with db.tx() as conn:
+        rows = conn.execute(sql, params).fetchall()
+        for r in rows:
+            doc = _parse_json_obj(r["result_json"])
+            doc["job_id"] = r["id"]
+            doc["state"] = "pending"
+            if not doc.get("error"):
+                doc["error"] = reason
+            conn.execute(
+                "UPDATE photo_jobs SET state='pending', lease=NULL, lease_until=0, result_json=? WHERE id=?",
+                (json.dumps(doc, ensure_ascii=False), r["id"]),
+            )
+    return len(rows)
+
+
 @router.get("/wrongbook/photo/jobs")
 def photo_jobs(user: sqlite3.Row = Depends(current_user)):
+    now = time.time()
     with db.ro() as conn:
-        rows = conn.execute("SELECT id, state, result_json FROM photo_jobs WHERE user_id=? ORDER BY rowid DESC LIMIT 30",
-                            (user["id"],)).fetchall()
-    return {"jobs": [{"job_id": r["id"], "state": r["state"], "result": json.loads(r["result_json"])} for r in rows]}
+        rows = conn.execute(
+            "SELECT id, state, lease_until, result_json FROM photo_jobs WHERE user_id=? ORDER BY rowid DESC LIMIT 30",
+            (user["id"],),
+        ).fetchall()
+    if any(r["state"] == "processing" and r["lease_until"] <= now for r in rows):
+        recover_stale_photo_jobs(user_id=user["id"])
+        with db.ro() as conn:
+            rows = conn.execute(
+                "SELECT id, state, lease_until, result_json FROM photo_jobs WHERE user_id=? ORDER BY rowid DESC LIMIT 30",
+                (user["id"],),
+            ).fetchall()
+    return {"jobs": [{"job_id": r["id"], "state": r["state"], "result": _parse_json_obj(r["result_json"])} for r in rows]}
+
+
+@router.get("/wrongbook/photo/job/{job_id}")
+def photo_job_status(job_id: str, user: sqlite3.Row = Depends(current_user)):
+    """小程序轮询单个识图任务的状态与结果（仅本人任务）。"""
+    with db.ro() as conn:
+        row = conn.execute("SELECT id, state, lease_until, result_json FROM photo_jobs WHERE id=? AND user_id=?",
+                           (job_id, user["id"])).fetchone()
+    if not row:
+        raise HTTPException(status_code=404, detail="识图任务不存在")
+    if row["state"] == "processing" and row["lease_until"] <= time.time():
+        recover_stale_photo_jobs(user_id=user["id"])
+        with db.ro() as conn:
+            row = conn.execute("SELECT id, state, lease_until, result_json FROM photo_jobs WHERE id=? AND user_id=?",
+                               (job_id, user["id"])).fetchone()
+    return {"job_id": row["id"], "state": row["state"],
+            "result": _parse_json_obj(row["result_json"]) if row["result_json"] else None}
 
 
 @router.get("/wrongbook/photo/image/{job_id}")
@@ -524,25 +627,106 @@ def photo_image(job_id: str, user: sqlite3.Row = Depends(current_user)):
     return Response(base64.b64decode(_clean_b64(image)), media_type=mime, headers={"Cache-Control": "no-store"})
 
 
+class PhotoRetryIn(BaseModel):
+    async_mode: bool = False
+
+
 @router.post("/wrongbook/photo/retry/{job_id}")
-def photo_retry(job_id: str, user: sqlite3.Row = Depends(current_user)):
+def photo_retry(job_id: str, body: PhotoRetryIn | None = None, user: sqlite3.Row = Depends(current_user)):
+    """重试识图确认；async_mode=true 时由后台线程执行，小程序轮询取结果。"""
+    if body is None:
+        body = PhotoRetryIn()
     with db.ro() as conn:
         row = conn.execute("SELECT image_b64 FROM photo_jobs WHERE id=? AND user_id=?", (job_id, user["id"])).fetchone()
     if not row:
         raise HTTPException(status_code=404, detail="识图任务不存在")
-    return photo_recognize(PhotoIn(image=row["image_b64"], retry=True), user)
+    return photo_recognize(PhotoIn(image=row["image_b64"], retry=True, async_mode=body.async_mode), user)
+
+
+def _process_photo_job(job_id: str, lease: str, user: Mapping, image_url: str, metadata: dict) -> dict:
+    """识图→确认→自动落库的完整处理；同步请求与后台线程池共用（lease 幂等防重）。"""
+    result = {"job_id": job_id, "state": "pending", "questions": [], "warnings": [], "metadata": metadata}
+    with db.tx() as conn:
+        row = conn.execute("SELECT original_json, review_json, lease FROM photo_jobs WHERE id=?", (job_id,)).fetchone()
+        if not row or row["lease"] != lease:
+            result["error"] = "识图任务已过期，请恢复任务"
+            return result
+        # 排队等待结束后刷新执行租约，保证完整处理窗口
+        conn.execute("UPDATE photo_jobs SET lease_until=? WHERE id=? AND lease=?",
+                     (time.time() + _PHOTO_LEASE_SECONDS, job_id, lease))
+    original = json.loads(row["original_json"]) if row["original_json"] else None
+    review = json.loads(row["review_json"]) if row["review_json"] else None
+    try:
+        if original is None:
+            original = ai_client.recognize(image_url, note=metadata.get("note", ""))
+            with db.tx() as conn:
+                active = conn.execute("SELECT lease FROM photo_jobs WHERE id=?", (job_id,)).fetchone()
+                if not active or active["lease"] != lease:
+                    raise RuntimeError("识图任务已过期，请恢复任务")
+                conn.execute("UPDATE photo_jobs SET original_json=? WHERE id=?", (json.dumps(original, ensure_ascii=False), job_id))
+                events.log(conn, user["id"], f"ai:{job_id}:recognize", "ai",
+                           {"task": "recognize", "channel": original.get("channel"), "model": original.get("model")})
+        result.update(original)
+        result["original"] = original
+        result["image_path"] = f"/api/v1/wrongbook/photo/image/{job_id}"
+        if review is None or review.get("status") == "pending":
+            with db.ro() as conn:
+                _photo_quota(conn, user["id"], "photo_confirm")
+            review = ai_client.confirm_photo(image_url, original)
+        result["review"] = review
+        result["questions"] = review["questions"]
+        result["state"] = {"passed": "verified", "revised": "manual_review", "pending": "pending"}[review["status"]]
+        # passed 时行状态保持 processing，等自动落库完成后由 finally 发布终态，
+        # 避免轮询方在保存窗口读到未落库的 verified 中间态。
+        snapshot = dict(result, state="processing") if review["status"] == "passed" else result
+        with db.tx() as conn:
+            active = conn.execute("SELECT lease FROM photo_jobs WHERE id=?", (job_id,)).fetchone()
+            if not active or active["lease"] != lease:
+                raise RuntimeError("确认任务已过期，请恢复任务")
+            conn.execute("UPDATE photo_jobs SET review_json=?,result_json=?,state=? WHERE id=?",
+                         (json.dumps(review, ensure_ascii=False), json.dumps(snapshot, ensure_ascii=False), snapshot["state"], job_id))
+            events.log(conn, user["id"], f"ai:{job_id}:photo_confirm", "ai",
+                       {"task": "photo_confirm", "channel": review.get("channel"), "model": review.get("model")})
+        if review["status"] == "passed":
+            if not review.get("questions"):
+                raise RuntimeError("确认结果为空，未保存任何题目，请重试")
+            items = [PhotoSaveIn(**{**q, "job_id": job_id, "item_index": i, "image_path": result["image_path"]})
+                     for i, q in enumerate(review["questions"])]
+            result["save_results"] = _photo_save_items(items, user, automatic=True)
+            result["state"] = "saved"
+            result["save_mode"] = "automatic"
+    except (RuntimeError, HTTPException, sqlite3.Error) as exc:
+        result["state"] = "pending"
+        result["error"] = str(exc.detail) if isinstance(exc, HTTPException) else (
+            "保存失败，数据已回滚，可重试" if isinstance(exc, sqlite3.Error) else str(exc))
+    except Exception:
+        _logger.exception("photo job %s unexpected failure", job_id)
+        result["state"] = "pending"
+        result["error"] = "后台识图处理异常，请稍后重试"
+    finally:
+        try:
+            with db.tx() as conn:
+                conn.execute("UPDATE photo_jobs SET result_json=?,state=?,lease=NULL,lease_until=0 WHERE id=? AND lease=?",
+                             (json.dumps(result, ensure_ascii=False), result["state"], job_id, lease))
+        except sqlite3.Error:
+            _logger.exception("photo job %s failed to finalize state", job_id)
+    return result
 
 
 @router.post("/wrongbook/photo/recognize")
 def photo_recognize(body: PhotoIn, user: sqlite3.Row = Depends(current_user)):
-    """服务器独占审核与自动保存；同账号同图片稳定幂等，失败保留供恢复。"""
+    """服务器独占审核与自动保存；同账号同图片稳定幂等，失败保留供恢复。
+
+    async_mode=True 时只建任务并立即返回，识图确认由后台线程池执行，
+    小程序轮询 GET /wrongbook/photo/job/{job_id} 取结果；默认同步路径行为不变。
+    """
     if body.draft_only:
         # 本地工具只取识别草稿，不触发旧拍照链的确认或保存副作用。
         with db.ro() as conn:
             _photo_quota(conn, user["id"], "recognize")
         try:
             image, _ = wrongbook_review.image_data(body.image)
-            return {"result": ai_client.recognize(image)}
+            return {"result": ai_client.recognize(image, note=body.note)}
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc))
         except RuntimeError as exc:
@@ -559,7 +743,7 @@ def photo_recognize(body: PhotoIn, user: sqlite3.Row = Depends(current_user)):
     image_url = f"data:image/{mime};base64,{image}"
     digest = hashlib.sha256(data).hexdigest()
     metadata = {"subject": body.subject, "chapter": body.chapter, "skill": body.skill,
-                "shared_readonly": body.shared_readonly}
+                "shared_readonly": body.shared_readonly, "note": body.note}
     if body.subject or body.chapter:
         tax = wrongbook._taxonomy()
         if body.subject not in tax or body.chapter and body.chapter not in tax[body.subject]["chapters"]:
@@ -569,8 +753,8 @@ def photo_recognize(body: PhotoIn, user: sqlite3.Row = Depends(current_user)):
         row = conn.execute("SELECT * FROM photo_jobs WHERE user_id=? AND image_hash=?", (user["id"], digest)).fetchone()
         if row and row["lease_until"] > time.time():
             raise HTTPException(status_code=409, detail="正在识图确认，请稍后恢复任务")
-        if row and (row["state"] in ("saved", "manual_review") or not body.retry):
-            cached = json.loads(row["result_json"])
+        if row and (row["state"] in ("saved", "manual_review") or (row["state"] == "pending" and not body.retry)):
+            cached = _parse_json_obj(row["result_json"])
             cached.update(job_id=row["id"], state=row["state"])
             return {"result": cached}
         job_id = row["id"] if row else "photo_" + uuid.uuid4().hex
@@ -584,54 +768,18 @@ def photo_recognize(body: PhotoIn, user: sqlite3.Row = Depends(current_user)):
                          (job_id, user["id"], digest, image_url, wrongbook.today_str(),
                           json.dumps({"metadata": metadata}, ensure_ascii=False)))
         else:
-            metadata = json.loads(row["result_json"]).get("metadata", metadata)
+            saved_meta = _parse_json_obj(row["result_json"]).get("metadata")
+            if isinstance(saved_meta, dict):
+                metadata = {**metadata, **saved_meta}
         conn.execute("UPDATE photo_jobs SET state='processing',lease=?,lease_until=? WHERE id=?",
-                     (lease, time.time() + 900, job_id))
-        original = json.loads(row["original_json"]) if row and row["original_json"] else None
-        review = json.loads(row["review_json"]) if row and row["review_json"] else None
-    result = {"job_id": job_id, "state": "pending", "questions": [], "warnings": [], "metadata": metadata}
-    try:
-        if original is None:
-            original = ai_client.recognize(image_url)
-            with db.tx() as conn:
-                if conn.execute("SELECT lease FROM photo_jobs WHERE id=?", (job_id,)).fetchone()["lease"] != lease:
-                    raise RuntimeError("识图任务已过期，请恢复任务")
-                conn.execute("UPDATE photo_jobs SET original_json=? WHERE id=?", (json.dumps(original, ensure_ascii=False), job_id))
-                events.log(conn, user["id"], f"ai:{job_id}:recognize", "ai",
-                           {"task": "recognize", "channel": original.get("channel"), "model": original.get("model")})
-        result.update(original)
-        result["original"] = original
-        result["image_path"] = f"/api/v1/wrongbook/photo/image/{job_id}"
-        if review is None or review.get("status") == "pending":
-            with db.ro() as conn:
-                _photo_quota(conn, user["id"], "photo_confirm")
-            review = ai_client.confirm_photo(image_url, original)
-        result["review"] = review
-        result["questions"] = review["questions"]
-        result["state"] = {"passed": "verified", "revised": "manual_review", "pending": "pending"}[review["status"]]
-        with db.tx() as conn:
-            active = conn.execute("SELECT lease FROM photo_jobs WHERE id=?", (job_id,)).fetchone()
-            if active["lease"] != lease:
-                raise RuntimeError("确认任务已过期，请恢复任务")
-            conn.execute("UPDATE photo_jobs SET review_json=?,result_json=?,state=? WHERE id=?",
-                         (json.dumps(review, ensure_ascii=False), json.dumps(result, ensure_ascii=False), result["state"], job_id))
-            events.log(conn, user["id"], f"ai:{job_id}:photo_confirm", "ai",
-                       {"task": "photo_confirm", "channel": review.get("channel"), "model": review.get("model")})
-        if review["status"] == "passed":
-            items = [PhotoSaveIn(**{**q, "job_id": job_id, "item_index": i, "image_path": result["image_path"]})
-                     for i, q in enumerate(review["questions"])]
-            result["save_results"] = _photo_save_items(items, user, automatic=True)
-            result["state"] = "saved"
-            result["save_mode"] = "automatic"
-    except (RuntimeError, HTTPException, sqlite3.Error) as exc:
-        result["state"] = "pending"
-        result["error"] = str(exc.detail) if isinstance(exc, HTTPException) else (
-            "保存失败，数据已回滚，可重试" if isinstance(exc, sqlite3.Error) else str(exc))
-    finally:
-        with db.tx() as conn:
-            conn.execute("UPDATE photo_jobs SET result_json=?,state=?,lease=NULL,lease_until=0 WHERE id=? AND lease=?",
-                         (json.dumps(result, ensure_ascii=False), result["state"], job_id, lease))
-    return {"result": result}
+                     (lease, time.time() + _PHOTO_LEASE_SECONDS, job_id))
+    user_data = dict(user)
+    if body.async_mode:
+        _submit_photo_job(job_id, lease, user_data, image_url, metadata)
+        return {"result": {"job_id": job_id, "state": "processing", "questions": [],
+                           "warnings": [], "metadata": metadata,
+                           "image_path": f"/api/v1/wrongbook/photo/image/{job_id}"}}
+    return {"result": _process_photo_job(job_id, lease, user_data, image_url, metadata)}
 
 
 @router.post("/wrongbook/photo/analyze")
@@ -825,7 +973,7 @@ def update_wrong_text(qid: str, body: WrongTextPatchIn, user: sqlite3.Row = Depe
     }
 
 
-def _photo_save_items(items: list[PhotoSaveIn], user: sqlite3.Row, automatic: bool = False) -> list[dict]:
+def _photo_save_items(items: list[PhotoSaveIn], user: Mapping, automatic: bool = False) -> list[dict]:
     owner = user["id"]
     results = []
     with db.tx() as conn:
