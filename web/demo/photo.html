@@ -1,33 +1,585 @@
 <!doctype html>
 <html lang="zh-CN">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#fbf6ee">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="学习小助手">
+<link rel="manifest" href="/manifest.json">
+<link rel="apple-touch-icon" href="/assets/icons/app-icon-192.png">
 <title>错题拍照录入</title>
 <style>
-*{box-sizing:border-box}body{max-width:800px;margin:auto;padding:20px;font:14px/1.7 system-ui;background:#fbf6ee;color:#3b2f2a}section,article{background:#fffdf9;border:1px solid #eadfd0;border-radius:12px;padding:16px;margin:12px 0}button{padding:10px 15px;border:0;border-radius:8px;background:#087f75;color:white;cursor:pointer;margin:4px}button:disabled{opacity:.5;cursor:not-allowed}textarea,select,input[type=text]{width:100%;padding:8px;margin:5px 0;font:inherit;border:1px solid #d9ccbc;border-radius:6px}textarea{min-height:100px}img{max-width:100%;max-height:650px;object-fit:contain}small,.hint{color:#78685f}.notice{background:#fff3cf;padding:10px;white-space:pre-wrap}pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px}#message{position:sticky;top:0;background:#e2f3ed;padding:10px;z-index:2}label{display:block}h1{font-size:23px}summary{cursor:pointer}
+*{box-sizing:border-box}
+body{max-width:800px;margin:auto;padding:16px 16px 40px;font:14px/1.65 system-ui,-apple-system,sans-serif;background:#fbf6ee;color:#3b2f2a}
+.nav{display:flex;gap:10px;align-items:center;margin-bottom:10px;flex-wrap:wrap}
+.nav a{text-decoration:none;font-size:13px;font-weight:700;color:#087f75;background:#e6f4f1;padding:6px 12px;border-radius:999px}
+.nav .quota{margin-left:auto;font-size:12px;color:#78685f}
+h1{font-size:21px;margin:6px 0 8px}
+h2{font-size:16px;margin:0 0 10px}
+section,article{background:#fffdf9;border:1px solid #eadfd0;border-radius:12px;padding:14px;margin:12px 0}
+button{padding:10px 14px;border:0;border-radius:9px;background:#087f75;color:#fff;font:inherit;font-weight:700;cursor:pointer;margin:4px 4px 4px 0}
+button.ghost{background:#eef5f3;color:#087f75}
+button.sm{padding:6px 11px;font-size:12.5px}
+button:disabled{opacity:.5;cursor:not-allowed}
+textarea,select,input[type=text]{width:100%;padding:9px 10px;margin:5px 0;font:inherit;border:1px solid #d9ccbc;border-radius:8px;background:#fff}
+textarea{min-height:84px}
+textarea.note-input{min-height:68px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:4px}
+@media(max-width:480px){.grid2{grid-template-columns:1fr}}
+img{max-width:100%;max-height:560px;object-fit:contain;border-radius:8px;margin-top:8px;background:#f4efe7}
+small,.hint{color:#78685f;font-size:12px}
+.count{text-align:right;font-size:11.5px;color:#8c7d74;margin-top:-2px}
+.notice{background:#fff3cf;padding:10px;border-radius:8px;white-space:pre-wrap;font-size:12.5px;margin:8px 0}
+.auth-bar{background:#fdecec;border:1px solid #f5c2c2;color:#b91c1c;padding:12px;border-radius:10px;margin:10px 0;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+.auth-bar a{color:#fff;background:#b91c1c;text-decoration:none;padding:6px 12px;border-radius:8px;font-size:13px;font-weight:700}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;background:#f8f4ed;padding:10px;border-radius:8px}
+#message{position:sticky;top:0;background:#e2f3ed;padding:10px 12px;border-radius:10px;z-index:2;font-size:13px;font-weight:600;border:1px solid #cde7de}
+label{display:block;font-size:13px;font-weight:600;margin-top:6px}
+summary{cursor:pointer;font-size:13px;color:#5c4b42}
+.job-item{border:1px solid #ece3d5;border-radius:10px;padding:10px 12px;margin-top:8px;background:#fff}
+.job-item.clickable{cursor:pointer}
+.job-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.badge{display:inline-block;padding:2px 9px;border-radius:6px;font-size:11.5px;font-weight:700}
+.b-processing{background:#fff4d6;color:#b7791f}
+.b-saved{background:#e2f7e8;color:#1f8a4c}
+.b-review{background:#ffe8e0;color:#c2410c}
+.b-pending{background:#fde2e2;color:#c53030}
+.b-grey{background:#eceff4;color:#6b7280}
+.job-meta{font-size:12px;color:#6b5b52;margin-top:6px;line-height:1.6}
+.job-err{font-size:12px;color:#b91c1c;margin-top:4px;line-height:1.6}
+.job-act{margin-top:6px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.upload-row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px}
+.file-btn{display:inline-flex;align-items:center;gap:6px;padding:10px 14px;border-radius:9px;background:#eef5f3;color:#087f75;font-weight:700;cursor:pointer;font-size:14px}
+#file{display:none}
 </style>
 </head>
 <body>
-<h1>错题拍照录入</h1>
-<p>GLM 初步识图 → GPT 对照原图确认。完全一致则服务器自动录入；有修订则逐题人工复核后勾选保存；失败、不确定或截断均待处理，可重试。确认仅指转录一致，不代表答案正确，不会自动求解或编造答案。</p>
-<div id="message" role="status">请选择清晰图片，上传前请遮蔽姓名、学号等个人信息。</div>
-<section><input id="file" type="file" accept="image/*"><button id="recognize">识图并确认</button><button id="recover">恢复最近任务</button><div class="hint">保留最长边 2400px；原图按账号鉴权保存，失败任务也可恢复。</div><img id="preview" alt="试卷原图" hidden></section>
-<section id="review" hidden><h2>识别与确认结果</h2><div id="meta"></div><div id="warnings" class="notice"></div><details><summary>GLM 原始转录（保留不覆盖）</summary><pre id="original"></pre></details><div id="questions"></div><button id="save">人工复核后保存已勾选题目</button><button id="retry">重试待处理任务</button></section>
+<div class="nav">
+  <a href="/#/wrongbook">← 返回错题本</a>
+  <a href="/#/">🏠 主页做题</a>
+  <span class="quota" id="quota"></span>
+</div>
+<h1>📷 错题拍照录入</h1>
+<p class="hint" style="margin:0 0 10px">支持「提示词 + 秒传后台审核」：拍完提交即可继续拍下一张，服务器后台线程自动完成 GLM 识图与 GPT 原图确认，页面每 5 秒自动刷新进度。</p>
+<div id="authBar" class="auth-bar" hidden>
+  <span>请先用网站账号登录，拍照错题才能归入你的错题本。</span>
+  <a href="/#/login">去登录</a>
+</div>
+<div id="message" role="status">选好学科与提示词（可选），拍照或从相册选图后点「秒传并后台审核」。</div>
+
+<section>
+  <div class="grid2">
+    <select id="subject"><option value="">学科（可选）</option></select>
+    <select id="chapter" disabled><option value="">章节（可选）</option></select>
+  </div>
+  <textarea id="note" class="note-input" maxlength="200" placeholder="提示词（可选）：如“只录第 3、5 题”“忽略手写演算”"></textarea>
+  <div class="count"><span id="noteCount">0</span>/200</div>
+  <div class="upload-row">
+    <label class="file-btn" for="file" style="margin:0">📂 拍照 / 选图</label>
+    <input id="file" type="file" accept="image/*">
+    <button id="recognize">🚀 秒传并后台审核</button>
+    <button id="recover" class="ghost">🔄 刷新任务</button>
+  </div>
+  <div class="hint" style="margin-top:6px">自动压缩至 6MB 以内（最长边 2400px）；上传前请遮蔽姓名、学号等个人信息。</div>
+  <img id="preview" alt="试卷原图" hidden>
+</section>
+
+<section id="jobsSection">
+  <div style="display:flex;justify-content:space-between;align-items:center">
+    <h2 style="margin:0">审核任务进度</h2>
+    <small id="pollHint"></small>
+  </div>
+  <div id="jobsList" class="hint" style="margin-top:8px">加载中…</div>
+</section>
+
+<section id="review" hidden>
+  <h2>识别与确认结果</h2>
+  <div id="meta" class="hint"></div>
+  <div id="warnings" class="notice"></div>
+  <details><summary>GLM 原始转录（保留不覆盖）</summary><pre id="original"></pre></details>
+  <div id="questions"></div>
+  <div style="margin-top:10px">
+    <button id="save">✅ 人工复核后保存已勾选题目</button>
+    <button id="retry" class="ghost">🔁 异步重试待处理任务</button>
+  </div>
+</section>
+
 <script>
-const $=id=>document.getElementById(id);let state={image:'',job:null,busy:false};
-function message(text){$('message').textContent=text}
-async function token(){let t=localStorage.getItem('learn.token');if(t)return t;const r=await fetch('/api/v1/session',{method:'POST'});if(!r.ok)throw Error('请先登录主站');const d=await r.json();localStorage.setItem('learn.token',d.token);return d.token}
-async function request(path,body){const t=await token();const r=await fetch('/api/v1'+path,{method:body===undefined?'GET':'POST',headers:{Authorization:`Bearer ${t}`,'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});const d=await r.json();if(!r.ok)throw Error(typeof d.detail==='string'?d.detail:d.error?.message||`请求失败 ${r.status}`);return d}
-async function run(fn){if(state.busy)return;state.busy=true;document.querySelectorAll('button').forEach(b=>b.disabled=true);try{await fn()}catch(e){message(e.message+'；可恢复任务后重试，重复请求不会重复录入。')}finally{state.busy=false;document.querySelectorAll('button').forEach(b=>b.disabled=false);if(state.job)updateButtons()}}
-function compress(file){return new Promise((resolve,reject)=>{const img=new Image(),url=URL.createObjectURL(file);img.onload=()=>{URL.revokeObjectURL(url);const k=Math.min(1,2400/Math.max(img.width,img.height)),c=document.createElement('canvas');c.width=Math.round(img.width*k);c.height=Math.round(img.height*k);c.getContext('2d').drawImage(img,0,0,c.width,c.height);resolve(c.toDataURL('image/jpeg',.92))};img.onerror=()=>{URL.revokeObjectURL(url);reject(Error('图片读取失败'))};img.src=url})}
-function field(card,label,node){const l=document.createElement('label');l.textContent=label;l.appendChild(node);card.appendChild(l)}
-function updateButtons(){$('save').disabled=state.job.state!=='manual_review';$('retry').disabled=['saved','manual_review'].includes(state.job.state)}
-function paint(out){state.job=out;state.questions=(out.questions||[]).map((q,i)=>({...q,item_index:i,selected:false}));$('review').hidden=false;const names={saved:out.save_mode==='human'?'人工复核录入成功':'自动录入成功',manual_review:'GPT 已修订，待人工审核',pending:'待处理，可重试',processing:'处理中'};$('meta').textContent=`GLM：${out.model||'尚未返回'} / ${out.channel||'-'}；GPT：${out.review?.model||'gpt-6.1-sol（尚未成功）'} / ${out.review?.channel||'review91 → reviewugq'}；${names[out.state]||out.state}；共 ${state.questions.length} 题`;$('warnings').textContent=[out.error,...(out.warnings||[]),...(out.review?.reasons||[])].filter(Boolean).join('\n')||'转录确认不等于答案正确；无标准答案时保留空白。';$('original').textContent=JSON.stringify(out.original?.questions||[],null,2);$('questions').replaceChildren();state.questions.forEach((q,i)=>{const card=document.createElement('article'),cb=document.createElement('input');cb.type='checkbox';cb.disabled=out.state!=='manual_review';cb.onchange=()=>q.selected=cb.checked;const label=document.createElement('label');label.append(cb,document.createTextNode(`第 ${q.question_no||i+1} 题 · ${q.statusText||names[out.state]||'待处理'}`));card.appendChild(label);const stem=document.createElement('textarea');stem.value=q.stem;stem.readOnly=out.state!=='manual_review';stem.oninput=()=>q.stem=stem.value;field(card,'题干（含共享材料）',stem);const type=document.createElement('select');[['choice','选择题'],['fill','填空题'],['solution','解答题']].forEach(([value,text])=>{const o=document.createElement('option');o.value=value;o.textContent=text;type.appendChild(o)});type.value=q.qtype;type.disabled=out.state!=='manual_review';type.onchange=()=>q.qtype=type.value;field(card,'题型',type);const opts=document.createElement('textarea');opts.value=(q.options||[]).join('\n');opts.readOnly=out.state!=='manual_review';opts.oninput=()=>q.options=opts.value.split('\n').map(x=>x.trim()).filter(Boolean);field(card,'选项（每行一个，非选择题留空）',opts);const answer=document.createElement('input');answer.type='text';answer.value=q.answer_text||'';answer.readOnly=out.state!=='manual_review';answer.oninput=()=>q.answer_text=answer.value;field(card,'原图已有答案转录（可留空，未验证正确性）',answer);if(q.needs_image||q.uncertain?.length){const n=document.createElement('div');n.className='notice';n.textContent=[q.image_hint,...(q.uncertain||[])].filter(Boolean).join('；')||'含图形，请对照原图';card.appendChild(n)}$('questions').appendChild(card)});updateButtons();message(names[out.state]||'任务结果已恢复')}
-$('file').onchange=()=>run(async()=>{const f=$('file').files?.[0];if(!f)return;state.image=await compress(f);state.job=null;$('review').hidden=true;$('preview').src=state.image;$('preview').hidden=false;message('图片已准备，请点击识图并确认')});
-$('recognize').onclick=()=>run(async()=>{if(!state.image)throw Error('请先选择图片');message('GLM 初录与 GPT 原图确认中，请勿重复提交');paint((await request('/wrongbook/photo/recognize',{image:state.image})).result)});
-$('retry').onclick=()=>run(async()=>{message('重试原图确认中');paint((await request('/wrongbook/photo/retry/'+state.job.job_id,{})).result)});
-$('recover').onclick=()=>run(async()=>{const d=await request('/wrongbook/photo/jobs');if(!d.jobs.length)throw Error('当前账号暂无任务');const jobs=d.jobs;const j=jobs.find(x=>x.state!=='saved')||jobs[0];paint({...j.result,job_id:j.job_id,state:j.state});const t=await token(),r=await fetch('/api/v1/wrongbook/photo/image/'+j.job_id,{headers:{Authorization:`Bearer ${t}`}});if(r.ok){const url=URL.createObjectURL(await r.blob());$('preview').src=url;$('preview').onload=()=>URL.revokeObjectURL(url);$('preview').hidden=false}});
-$('save').onclick=()=>run(async()=>{const selected=state.questions.filter(q=>q.selected);if(!selected.length)throw Error('请逐题核对原图后勾选');const items=selected.map(q=>({...q,job_id:state.job.job_id,picked:-1,answer:-1,image_path:'',options:q.qtype==='choice'?q.options:[]}));const d=await request('/wrongbook/photo/save-batch',{items});d.results.forEach((r,i)=>{if(['saved','duplicate'].includes(r.status)){selected[i].selected=false;selected[i].statusText='人工复核录入成功'}else selected[i].statusText=r.error});const qs=state.questions;paint({...state.job,questions:qs});message(d.results.map((r,i)=>`第 ${selected[i].question_no||i+1} 题：${r.status==='failed'?r.error:'已录入（重复提交不重复生成）'}`).join('；'))});
+const $ = (id) => document.getElementById(id);
+const MAX_B64 = 5.2 * 1024 * 1024;
+const SUBJECT_LABELS = { math: '数学', physics: '物理', chemistry: '化学', biology: '生物', geography: '地理', cross: '综合' };
+const STATE_VIEW = {
+  processing: { label: '审核中…', cls: 'b-processing' },
+  verified: { label: '已通过', cls: 'b-saved' },
+  saved: { label: '已入库', cls: 'b-saved' },
+  manual_review: { label: '待人工复核', cls: 'b-review' },
+  pending: { label: '未完成', cls: 'b-pending' },
+};
+
+const state = {
+  image: '',
+  job: null,
+  questions: [],
+  jobs: [],
+  taxonomy: [],
+  busy: false,
+  pollTimer: null,
+};
+
+function message(text) { $('message').textContent = text; }
+
+function getToken() { return localStorage.getItem('learn.token') || ''; }
+
+function showAuthNeeded(msg) {
+  $('authBar').hidden = false;
+  if (msg) message(msg);
+}
+
+async function request(path, body) {
+  const t = getToken();
+  if (!t) {
+    showAuthNeeded('未检测到登录态，请先登录主站账号');
+    throw Error('请先登录主站账号');
+  }
+  const r = await fetch('/api/v1' + path, {
+    method: body === undefined ? 'GET' : 'POST',
+    headers: { Authorization: `Bearer ${t}`, 'Content-Type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  let d = {};
+  try { d = await r.json(); } catch (_) {}
+  if (r.status === 401) {
+    localStorage.removeItem('learn.token');
+    showAuthNeeded('登录已失效，请重新登录主站');
+    throw Error('登录已失效，请重新登录');
+  }
+  if (!r.ok) {
+    throw Error(typeof d.detail === 'string' ? d.detail : d.error?.message || `请求失败 ${r.status}`);
+  }
+  $('authBar').hidden = true;
+  return d;
+}
+
+async function run(fn) {
+  if (state.busy) return;
+  state.busy = true;
+  ['recognize', 'recover', 'save', 'retry'].forEach((id) => { if ($(id)) $(id).disabled = true; });
+  try {
+    await fn();
+  } catch (e) {
+    message(e.message || '操作失败');
+  } finally {
+    state.busy = false;
+    ['recognize', 'recover', 'save', 'retry'].forEach((id) => { if ($(id)) $(id).disabled = false; });
+    if (state.job) updateButtons();
+  }
+}
+
+function renderCompressed(img, maxSide, quality) {
+  const k = Math.min(1, maxSide / Math.max(img.width, img.height));
+  const c = document.createElement('canvas');
+  c.width = Math.max(1, Math.round(img.width * k));
+  c.height = Math.max(1, Math.round(img.height * k));
+  c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+  return c.toDataURL('image/jpeg', quality);
+}
+
+function compress(file) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    const url = URL.createObjectURL(file);
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      let dataUrl = renderCompressed(img, 2400, 0.88);
+      if (dataUrl.length > MAX_B64) dataUrl = renderCompressed(img, 1800, 0.72);
+      if (dataUrl.length > MAX_B64) dataUrl = renderCompressed(img, 1400, 0.58);
+      if (dataUrl.length > MAX_B64) return reject(Error('图片超过 6MB 上限，请裁剪后重试'));
+      resolve(dataUrl);
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(Error('图片读取失败')); };
+    img.src = url;
+  });
+}
+
+function field(card, label, node) {
+  const l = document.createElement('label');
+  l.textContent = label;
+  l.appendChild(node);
+  card.appendChild(l);
+}
+
+function updateButtons() {
+  if (!state.job) return;
+  $('save').disabled = state.job.state !== 'manual_review';
+  $('retry').disabled = ['saved', 'manual_review', 'processing'].includes(state.job.state);
+}
+
+async function loadJobPreviewImage(jobId) {
+  const t = getToken();
+  if (!t || !jobId) return;
+  try {
+    const r = await fetch('/api/v1/wrongbook/photo/image/' + jobId, {
+      headers: { Authorization: `Bearer ${t}` },
+    });
+    if (!r.ok) return;
+    const url = URL.createObjectURL(await r.blob());
+    $('preview').src = url;
+    $('preview').onload = () => URL.revokeObjectURL(url);
+    $('preview').hidden = false;
+  } catch (_) {}
+}
+
+function paint(out) {
+  state.job = out;
+  state.questions = (out.questions || []).map((q, i) => ({
+    ...q,
+    item_index: i,
+    selected: out.state === 'manual_review',
+  }));
+  $('review').hidden = false;
+  const names = {
+    saved: out.save_mode === 'human' ? '人工复核录入成功' : 'AI 核对一致，已自动录入成功',
+    manual_review: 'GPT 已修订，请逐题核对后保存',
+    pending: '未完成，可点击重试或重拍完整照片',
+    processing: '后台识图与 GPT 确认中…',
+  };
+  const noteStr = out.metadata?.note ? `；提示词：${out.metadata.note}` : '';
+  $('meta').textContent = `任务 ${String(out.job_id || '').slice(-6)} · GLM：${out.model || '待返回'} · GPT：${out.review?.model || '待确认'} · ${names[out.state] || out.state} · 共 ${state.questions.length} 题${noteStr}`;
+  $('warnings').textContent = [out.error, ...(out.warnings || []), ...(out.review?.reasons || [])].filter(Boolean).join('\n') || '转录确认不等于答案正确；无标准答案时保留空白。';
+  $('original').textContent = JSON.stringify(out.original?.questions || [], null, 2);
+  $('questions').replaceChildren();
+  state.questions.forEach((q, i) => {
+    const card = document.createElement('article');
+    const cb = document.createElement('input');
+    cb.type = 'checkbox';
+    cb.checked = q.selected;
+    cb.disabled = out.state !== 'manual_review';
+    cb.onchange = () => { q.selected = cb.checked; };
+    const head = document.createElement('label');
+    head.style.display = 'flex';
+    head.style.alignItems = 'center';
+    head.style.gap = '6px';
+    head.append(cb, document.createTextNode(`第 ${q.question_no || i + 1} 题 · ${q.statusText || names[out.state] || '待处理'}`));
+    card.appendChild(head);
+
+    const stem = document.createElement('textarea');
+    stem.value = q.stem || '';
+    stem.readOnly = out.state !== 'manual_review';
+    stem.oninput = () => { q.stem = stem.value; };
+    field(card, '题干（含共享材料）', stem);
+
+    const type = document.createElement('select');
+    [['choice', '选择题'], ['fill', '填空题'], ['solution', '解答题']].forEach(([value, text]) => {
+      const o = document.createElement('option');
+      o.value = value;
+      o.textContent = text;
+      type.appendChild(o);
+    });
+    type.value = q.qtype || 'fill';
+    type.disabled = out.state !== 'manual_review';
+    type.onchange = () => { q.qtype = type.value; };
+    field(card, '题型', type);
+
+    const opts = document.createElement('textarea');
+    opts.value = (q.options || []).join('\n');
+    opts.readOnly = out.state !== 'manual_review';
+    opts.oninput = () => { q.options = opts.value.split('\n').map((x) => x.trim()).filter(Boolean); };
+    field(card, '选项（每行一个，非选择题留空）', opts);
+
+    const answer = document.createElement('input');
+    answer.type = 'text';
+    answer.value = q.answer_text || '';
+    answer.readOnly = out.state !== 'manual_review';
+    answer.oninput = () => { q.answer_text = answer.value; };
+    field(card, '原图已有答案转录（可留空，未验证正确性）', answer);
+
+    if (q.needs_image || q.uncertain?.length) {
+      const n = document.createElement('div');
+      n.className = 'notice';
+      n.textContent = [q.image_hint, ...(q.uncertain || [])].filter(Boolean).join('；') || '含图形，请对照原图';
+      card.appendChild(n);
+    }
+    $('questions').appendChild(card);
+  });
+  updateButtons();
+  message(names[out.state] || '任务结果已加载');
+}
+
+function renderJobs() {
+  const host = $('jobsList');
+  host.replaceChildren();
+  const hasProc = state.jobs.some((j) => j.state === 'processing');
+  $('pollHint').textContent = hasProc ? '有任务审核中 · 每 5 秒自动刷新' : '';
+  if (!state.jobs.length) {
+    host.textContent = '暂无识图任务，选一张试卷照片提交吧。';
+    return;
+  }
+  state.jobs.forEach((job) => {
+    const view = STATE_VIEW[job.state] || { label: job.state, cls: 'b-grey' };
+    const res = job.result || {};
+    const rev = res.review || {};
+    const meta = res.metadata || {};
+    const subj = SUBJECT_LABELS[meta.subject] || meta.subject || '';
+    const qCount = Array.isArray(res.questions) ? res.questions.length : 0;
+    const item = document.createElement('div');
+    item.className = 'job-item' + (['saved', 'verified', 'manual_review'].includes(job.state) ? ' clickable' : '');
+
+    const head = document.createElement('div');
+    head.className = 'job-head';
+    const badge = document.createElement('span');
+    badge.className = `badge ${view.cls}`;
+    badge.textContent = view.label;
+    const title = document.createElement('small');
+    title.textContent = `任务 ${job.job_id.slice(-6)}${subj ? ' · ' + subj : ''}${qCount ? ` · 识别 ${qCount} 题` : ''}`;
+    head.append(badge, title);
+    item.appendChild(head);
+
+    if (meta.note) {
+      const n = document.createElement('div');
+      n.className = 'job-meta';
+      n.textContent = `提示词：${meta.note}`;
+      item.appendChild(n);
+    }
+    const reasons = Array.isArray(rev.reasons) ? rev.reasons.join('；') : '';
+    if (res.error) {
+      const e = document.createElement('div');
+      e.className = 'job-err';
+      e.textContent = res.error;
+      item.appendChild(e);
+    }
+    if (reasons) {
+      const r = document.createElement('div');
+      r.className = 'job-meta';
+      r.textContent = `${job.state === 'pending' ? '未通过原因' : '修订说明'}：${reasons}`;
+      item.appendChild(r);
+    }
+
+    const act = document.createElement('div');
+    act.className = 'job-act';
+    if (job.state === 'manual_review' || job.state === 'saved' || job.state === 'verified') {
+      const btn = document.createElement('button');
+      btn.className = 'ghost sm';
+      btn.textContent = job.state === 'manual_review' ? '✏️ 复核并保存入库' : '查看入库结果';
+      btn.onclick = async (ev) => {
+        ev.stopPropagation();
+        const latest = await request('/wrongbook/photo/job/' + job.job_id);
+        paint({ ...(latest.result || {}), job_id: latest.job_id, state: latest.state });
+        loadJobPreviewImage(job.job_id);
+        $('review').scrollIntoView({ behavior: 'smooth', block: 'start' });
+      };
+      act.appendChild(btn);
+    } else if (job.state === 'pending') {
+      const btn = document.createElement('button');
+      btn.className = 'ghost sm';
+      btn.textContent = '🔁 重试识图确认';
+      btn.onclick = async (ev) => {
+        ev.stopPropagation();
+        btn.disabled = true;
+        try {
+          const d = await request('/wrongbook/photo/retry/' + job.job_id, { async_mode: true });
+          const out = d.result || {};
+          message(`任务 ${job.job_id.slice(-6)} 已重新提交后台审核`);
+          await refreshJobs();
+          ensurePolling();
+          if (state.job && state.job.job_id === job.job_id) paint(out);
+        } catch (err) {
+          message(err.message || '重试失败');
+          btn.disabled = false;
+        }
+      };
+      act.appendChild(btn);
+    }
+    if (act.children.length) item.appendChild(act);
+    host.appendChild(item);
+  });
+}
+
+async function refreshJobs() {
+  if (!getToken()) return;
+  try {
+    const d = await request('/wrongbook/photo/jobs');
+    state.jobs = d.jobs || [];
+    renderJobs();
+    ensurePolling();
+  } catch (err) {
+    $('jobsList').textContent = err.message || '任务列表加载失败';
+  }
+}
+
+async function pollProcessing() {
+  if (document.hidden || !getToken()) return;
+  const active = state.jobs.filter((j) => j.state === 'processing');
+  if (!active.length) {
+    stopPolling();
+    return;
+  }
+  for (const job of active) {
+    try {
+      const latest = await request('/wrongbook/photo/job/' + job.job_id);
+      const idx = state.jobs.findIndex((x) => x.job_id === latest.job_id);
+      if (idx >= 0) state.jobs[idx] = latest;
+      if (latest.state !== 'processing') {
+        const tipMap = {
+          saved: `任务 ${latest.job_id.slice(-6)} 审核通过并已自动入库 ✅`,
+          manual_review: `任务 ${latest.job_id.slice(-6)} 识图完成，点击下方「复核并保存入库」⚠️`,
+          pending: `任务 ${latest.job_id.slice(-6)} 未完成：${latest.result?.error || '见任务卡片原因'}`,
+        };
+        message(tipMap[latest.state] || `任务 ${latest.job_id.slice(-6)} 状态已更新`);
+        refreshQuota();
+        if (state.job && state.job.job_id === latest.job_id) {
+          paint({ ...(latest.result || {}), job_id: latest.job_id, state: latest.state });
+        }
+      }
+    } catch (_) {}
+  }
+  renderJobs();
+  if (!state.jobs.some((j) => j.state === 'processing')) stopPolling();
+}
+
+function ensurePolling() {
+  if (!state.jobs.some((j) => j.state === 'processing')) { stopPolling(); return; }
+  if (!state.pollTimer) state.pollTimer = setInterval(pollProcessing, 5000);
+}
+
+function stopPolling() {
+  if (state.pollTimer) { clearInterval(state.pollTimer); state.pollTimer = null; }
+}
+
+async function initTaxonomy() {
+  if (!getToken()) return;
+  try {
+    const d = await request('/wrongbook/taxonomy');
+    state.taxonomy = d.subjects || [];
+    const subSel = $('subject');
+    subSel.replaceChildren(new Option('学科（可选）', ''));
+    state.taxonomy.forEach((s) => subSel.appendChild(new Option(s.label, s.id)));
+    const saved = localStorage.getItem('learn.photo.subject') || '';
+    if (saved && state.taxonomy.some((s) => s.id === saved)) {
+      subSel.value = saved;
+      syncChapters();
+    }
+  } catch (_) {}
+}
+
+function syncChapters() {
+  const sid = $('subject').value;
+  localStorage.setItem('learn.photo.subject', sid);
+  const chapSel = $('chapter');
+  chapSel.replaceChildren(new Option('章节（可选）', ''));
+  const subj = state.taxonomy.find((s) => s.id === sid);
+  if (!subj || !subj.chapters?.length) { chapSel.disabled = true; return; }
+  subj.chapters.forEach((c) => chapSel.appendChild(new Option(c.label, c.id)));
+  chapSel.disabled = false;
+}
+
+async function refreshQuota() {
+  if (!getToken()) return;
+  try {
+    const d = await request('/wrongbook');
+    const used = d.ai?.used_by_task?.recognize;
+    const limit = d.ai?.tasks?.recognize?.limit;
+    if (used != null && limit != null) $('quota').textContent = `今日识图：${used}/${limit}`;
+  } catch (_) {}
+}
+
+$('subject').onchange = syncChapters;
+$('note').oninput = () => { $('noteCount').textContent = String($('note').value.length); };
+document.addEventListener('visibilitychange', () => { if (!document.hidden) pollProcessing(); });
+
+$('file').onchange = () => run(async () => {
+  const f = $('file').files?.[0];
+  if (!f) return;
+  message('正在压缩图片…');
+  state.image = await compress(f);
+  $('preview').src = state.image;
+  $('preview').hidden = false;
+  message('图片已就绪，点击「秒传并后台审核」即可提交');
+});
+
+$('recognize').onclick = () => run(async () => {
+  if (!state.image) throw Error('请先拍照或从相册选择图片');
+  message('秒传中…');
+  const d = await request('/wrongbook/photo/recognize', {
+    image: state.image,
+    async_mode: true,
+    note: $('note').value.trim(),
+    subject: $('subject').value,
+    chapter: $('chapter').value,
+  });
+  const out = d.result || {};
+  $('note').value = '';
+  $('noteCount').textContent = '0';
+  state.image = '';
+  $('file').value = '';
+  const shortId = String(out.job_id || '').slice(-6);
+  const tips = {
+    processing: `已提交任务 ${shortId}，服务器后台审核中（可继续拍下一张）`,
+    saved: `任务 ${shortId} 已录入过，无需重复提交`,
+    manual_review: `任务 ${shortId} 待人工复核，请核对后保存`,
+    pending: `任务 ${shortId} 上次未完成，可在下方任务列表中重试`,
+  };
+  message(tips[out.state] || `已提交任务 ${shortId}`);
+  if (out.state === 'manual_review' || out.state === 'saved') paint(out);
+  await refreshJobs();
+  refreshQuota();
+});
+
+$('retry').onclick = () => run(async () => {
+  if (!state.job?.job_id) throw Error('当前无待重试任务');
+  const d = await request('/wrongbook/photo/retry/' + state.job.job_id, { async_mode: true });
+  message(`任务 ${state.job.job_id.slice(-6)} 已重新提交后台审核`);
+  paint(d.result);
+  await refreshJobs();
+});
+
+$('recover').onclick = () => run(async () => {
+  await refreshJobs();
+  refreshQuota();
+  message('任务列表已刷新');
+});
+
+$('save').onclick = () => run(async () => {
+  const selected = state.questions.filter((q) => q.selected);
+  if (!selected.length) throw Error('请至少勾选一道题');
+  for (const q of selected) {
+    if (!(q.stem || '').trim()) throw Error(`第 ${q.question_no || q.item_index + 1} 题题干为空`);
+    if (q.qtype === 'choice' && (q.options || []).filter((x) => x.trim()).length < 2) {
+      throw Error(`第 ${q.question_no || q.item_index + 1} 题为选择题，至少需要 2 个非空选项`);
+    }
+  }
+  const items = selected.map((q) => ({
+    ...q,
+    stem: q.stem.trim(),
+    job_id: state.job.job_id,
+    picked: -1,
+    answer: -1,
+    image_path: '',
+    options: q.qtype === 'choice' ? q.options : [],
+  }));
+  const d = await request('/wrongbook/photo/save-batch', { items });
+  d.results.forEach((r, i) => {
+    if (['saved', 'duplicate'].includes(r.status)) {
+      selected[i].selected = false;
+      selected[i].statusText = r.status === 'duplicate' ? '已存在（跳过）' : '已入库';
+    } else {
+      selected[i].statusText = r.error || '失败';
+    }
+  });
+  paint({ ...state.job, questions: state.questions });
+  message(d.results.map((r, i) => `第 ${selected[i].question_no || i + 1} 题：${r.status === 'failed' ? r.error : '已录入'}`).join('；'));
+  refreshJobs();
+});
+
+// 初始化
+if (!getToken()) {
+  showAuthNeeded('请先登录主站账号，再使用拍照录入');
+  $('jobsList').textContent = '登录后显示你的审核任务。';
+} else {
+  initTaxonomy();
+  refreshQuota();
+  refreshJobs();
+}
 </script>
 </body>
 </html>
