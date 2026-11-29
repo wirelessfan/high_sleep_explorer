@@ -1,8 +1,8 @@
-/* 化学微观动画与有声导读馆
+/* 化学微观动画与有声导读馆（v2：柔和神经配音 + 基础/进阶双档切换 + 时间轴声画同步）
  *
- * 1. 体系化 6 大模块（必修一 → 选必一 → 有机），记录已完成进度
- * 2. 每节 3–5 分钟 5 幕 Canvas 微观动画 + 浏览器原生中文配音（speechSynthesis，支持倍速/静音字幕回退）
- * 3. 每主题配套 SVG 思维导图、核心公式/口诀、高频易错提醒与精选视频/PhET 仿真/站内专题链接
+ * 1. 体系化 6 大模块（必修一 → 选必一 → 有机），全员接入 Xiaoxiao 柔和神经配音 MP3 + 逐句高亮字幕
+ * 2. 「离子反应」「氧化还原」率先上线 ✨ 进阶精装版（2× HiDPI 立体球体、104.5° V 型水分子、电子跃迁半径变化、双线桥流动）
+ * 3. 每主题配套 SVG 思维导图、核心公式/口诀、高频易错提醒、微探究任务与精选视频/PhET 仿真/站内练习链接
  */
 
 import { el, toast } from '../ui.js';
@@ -10,8 +10,17 @@ import { navigate } from '../router.js';
 import { FS, canvasHud } from '../lab-canvas.js';
 import { mountLabBonus } from '../lab-bonus.js';
 import { CHEM_ROADMAP, CHEM_UNITS } from '../chemistry-anim-data.js';
+import {
+  setupHiDpiCanvas,
+  loadAudioManifest,
+  activeCueIndex,
+  createMediaPlayer,
+  playSoftChime,
+} from '../media-stage.js';
+import { PRO_UNITS, PRO_CHALLENGES, drawProChemScene } from '../chem-pro-scenes.js';
 
 const WATCHED_KEY = 'chem.anim.watched.v1';
+const BADGE_KEY = 'chem.anim.badges.v1';
 
 const ELEMENTS_18 = [
   null,
@@ -46,26 +55,34 @@ const CSS = `
 .ca-prog{display:flex;gap:8px;flex-wrap:wrap;margin-top:11px;align-items:center}
 .ca-pill{font-size:11px;font-weight:800;color:#065f46;background:#fff;border:1px solid #a7f3d0;
   border-radius:999px;padding:3px 10px}
+.ca-pill.pro{color:#92400e;background:#fffbeb;border-color:#fcd34d}
 .ca-tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 @media(min-width:620px){.ca-tabs{grid-template-columns:repeat(3,minmax(0,1fr))}}
 .ca-tab{text-align:left;padding:11px 12px;border-radius:14px;background:#fff;border:1.5px solid var(--line);
   cursor:pointer;display:flex;flex-direction:column;gap:4px;transition:border-color .15s,background .15s}
 .ca-tab.active{background:#f0fdfa;border-color:#0d9488;box-shadow:0 4px 14px -8px rgba(13,148,136,.45)}
-.ca-tab-top{display:flex;align-items:center;justify-content:space-between;gap:6px}
+.ca-tab-top{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}
 .ca-tab-stage{font-size:10px;font-weight:800;color:#0f766e;background:#ccfbf1;border-radius:6px;padding:1px 6px}
+.ca-tab-pro{font-size:10px;font-weight:900;color:#b45309;background:#fef3c7;border:1px solid #fcd34d;border-radius:999px;padding:1px 7px}
 .ca-tab-ttl{font-size:13px;font-weight:900;color:#1e293b;line-height:1.35}
 .ca-tab-sub{font-size:11px;color:#64748b}
 .ca-stage{background:#fff;border:1px solid var(--line);border-radius:18px;padding:14px;display:flex;flex-direction:column;gap:11px}
 .ca-stage-head{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap}
 .ca-stage-head h3{margin:0;font-size:17px;font-weight:900;color:#0f172a}
 .ca-stage-sub{font-size:12px;color:#64748b;margin-top:3px}
-.ca-canvas-box{position:relative;border-radius:14px;overflow:hidden;background:#0f172a;border:1px solid #1e293b}
+.ca-tier-switch{display:inline-flex;background:#f1f5f9;border-radius:999px;padding:3px;border:1px solid #e2e8f0;gap:3px}
+.ca-tier-switch button{font:inherit;font-size:11.5px;font-weight:800;padding:5px 11px;border-radius:999px;border:0;background:transparent;color:#64748b;cursor:pointer}
+.ca-tier-switch button.on{background:#0f766e;color:#fff;box-shadow:0 2px 6px rgba(15,118,110,.25)}
+.ca-tier-switch button.on.pro-btn{background:linear-gradient(135deg,#d97706,#0d9488)}
+.ca-canvas-box{position:relative;border-radius:14px;overflow:hidden;background:#0b1222;border:1px solid #1e293b}
 .ca-canvas-box canvas{display:block;width:100%;height:auto}
+.ca-scrub-row{display:flex;align-items:center;gap:10px;font-size:11.5px;font-weight:800;color:#475569}
+.ca-scrub-row input[type=range]{flex:1;accent-color:#0d9488;cursor:pointer}
 .ca-subtitle{background:#0f172a;color:#f8fafc;border-radius:12px;padding:11px 13px;font-size:13px;line-height:1.65;border-left:4px solid #14b8a6}
-.ca-subtitle .sc-ttl{font-size:11.5px;font-weight:800;color:#5eead4;margin-bottom:3px;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
-.ca-voice-txt{font-size:12px;color:#cbd5e1;margin-top:5px;line-height:1.65}
-.ca-bar{height:6px;border-radius:999px;background:#e2e8f0;overflow:hidden}
-.ca-bar i{display:block;height:100%;background:linear-gradient(90deg,#0d9488,#2563eb);width:0;transition:width .25s linear}
+.ca-subtitle .sc-ttl{font-size:11.5px;font-weight:800;color:#5eead4;margin-bottom:4px;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.ca-cues{margin-top:6px;font-size:12.5px;line-height:1.75;color:#94a3b8}
+.ca-cue{transition:color .18s ease,background .18s ease;padding:1px 3px;border-radius:4px}
+.ca-cue.active{color:#fef08a;background:rgba(20,184,166,0.22);font-weight:700}
 .ca-controls{display:flex;gap:7px;flex-wrap:wrap;align-items:center}
 .ca-controls button{font:inherit;font-size:12.5px;font-weight:800;padding:8px 12px;border-radius:10px;border:1px solid #cbd5e1;background:#fff;color:#1e293b;cursor:pointer}
 .ca-controls button.primary{background:#0d9488;color:#fff;border-color:#0d9488}
@@ -78,6 +95,9 @@ const CSS = `
 .ca-slider label{font-size:12.5px;font-weight:800;color:#334155}
 .ca-slider input[type=range]{flex:1;min-width:140px;accent-color:#0d9488}
 .ca-slider .val{font-size:13px;font-weight:900;color:#0f766e;min-width:64px;text-align:right}
+.ca-quest{border-radius:12px;padding:11px 13px;background:#fffbeb;border:1px solid #fcd34d;font-size:12.5px;line-height:1.65;color:#78350f}
+.ca-quest.done{background:#ecfdf5;border-color:#6ee7b7;color:#065f46}
+.ca-quest b{display:block;margin-bottom:3px;font-size:13px}
 .ca-card{background:#fff;border:1px solid var(--line);border-radius:18px;padding:15px}
 .ca-card h4{margin:0 0 10px;font-size:15px;font-weight:900;color:#1e293b}
 .ca-mind svg{display:block;width:100%;height:auto}
@@ -103,17 +123,17 @@ const CSS = `
 .ca-res-go{margin-left:auto;font-size:16px;color:#94a3b8;flex:0 0 auto}
 `;
 
-function loadWatched() {
+function loadSet(key) {
   try {
-    const raw = JSON.parse(localStorage.getItem(WATCHED_KEY) || '[]');
+    const raw = JSON.parse(localStorage.getItem(key) || '[]');
     return new Set(Array.isArray(raw) ? raw : []);
   } catch {
     return new Set();
   }
 }
 
-function saveWatched(set) {
-  try { localStorage.setItem(WATCHED_KEY, JSON.stringify([...set])); } catch { /* ignore */ }
+function saveSet(key, set) {
+  try { localStorage.setItem(key, JSON.stringify([...set])); } catch { /* ignore */ }
 }
 
 function fmtTime(sec) {
@@ -121,20 +141,14 @@ function fmtTime(sec) {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }
 
-/* 挑选最自然的中文配音引擎（优先微软晓晓/云希、Google 普通话、苹果 Ting-Ting） */
-function pickZhVoice() {
-  const synth = window.speechSynthesis;
-  if (!synth || typeof synth.getVoices !== 'function') return null;
-  const voices = synth.getVoices() || [];
-  const zh = voices.filter((v) => /^zh/i.test(v.lang || ''));
-  if (!zh.length) return null;
-  return (
-    zh.find((v) => /xiaoxiao|yunxi|ting-ting|google.*普通话|zh-cn/i.test(`${v.name} ${v.lang}`))
-    || zh[0]
-  );
+function escapeXml(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
 }
 
-/* ---------- 思维导图 SVG 渲染器（2×2 卡片分支 + 中心节点，桌面/手机清晰不重叠） ---------- */
 function buildMindmapSvg(mindmap) {
   const branches = mindmap.branches || [];
   const positions = [
@@ -170,20 +184,11 @@ function buildMindmapSvg(mindmap) {
   `;
 }
 
-function escapeXml(str) {
-  return String(str || '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
-}
-
-/* ---------- Canvas 微观化学仿真引擎（6 大模块 × 实时交互参数） ---------- */
-function drawChemScene(ctx, unitId, mode, val, t) {
+/* ---------- 基础版 Canvas 微观动画（全部 6 单元速览模式） ---------- */
+function drawBasicChemScene(ctx, unitId, mode, val, t) {
   const W = 740;
-  const H = 320;
+  const H = 340;
   ctx.clearRect(0, 0, W, H);
-  // 深邃实验室背景 + 微弱网格
   const bg = ctx.createLinearGradient(0, 0, W, H);
   bg.addColorStop(0, '#0f172a');
   bg.addColorStop(1, '#132a36');
@@ -195,8 +200,8 @@ function drawChemScene(ctx, unitId, mode, val, t) {
   for (let y = 40; y < H; y += 40) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
 
   if (unitId === 'mole') drawMole(ctx, mode, val, t);
-  else if (unitId === 'ionic') drawIonic(ctx, mode, val, t);
-  else if (unitId === 'redox') drawRedox(ctx, mode, val, t);
+  else if (unitId === 'ionic') drawIonicBasic(ctx, mode, val, t);
+  else if (unitId === 'redox') drawRedoxBasic(ctx, mode, val, t);
   else if (unitId === 'periodic') drawPeriodic(ctx, mode, val, t);
   else if (unitId === 'equilibrium') drawEquilibrium(ctx, mode, val, t);
   else if (unitId === 'organic') drawOrganic(ctx, mode, val, t);
@@ -225,23 +230,20 @@ function drawMole(ctx, mode, n, t) {
   const count = Math.round(n * 14);
   const massH2O = (n * 18).toFixed(1);
   const volGas = (n * 22.4).toFixed(1);
-
-  // 左侧微观粒子群容器
   ctx.strokeStyle = '#38bdf8';
   ctx.lineWidth = 2;
-  ctx.strokeRect(36, 94, 240, 190);
+  ctx.strokeRect(36, 98, 240, 200);
   for (let i = 0; i < count; i++) {
     const px = 54 + ((i * 53 + t * (28 + (i % 5) * 9)) % 204);
-    const py = 112 + ((i * 37 + Math.sin(t * 2 + i) * 26 + 150) % 154);
+    const py = 116 + ((i * 37 + Math.sin(t * 2 + i) * 26 + 150) % 164);
     drawParticle(ctx, px, py, 9, i % 2 ? '#38bdf8' : '#2dd4bf', '');
   }
   ctx.fillStyle = '#bae6fd';
   ctx.font = FS.label;
-  ctx.fillText(`微观粒子: ${(n * 6.02).toFixed(2)}×10²³`, 36, 82);
+  ctx.fillText(`微观粒子: ${(n * 6.02).toFixed(2)}×10²³`, 36, 86);
 
-  // 中央枢纽：n (mol)
   ctx.beginPath();
-  ctx.arc(370, 188, 52, 0, Math.PI * 2);
+  ctx.arc(370, 198, 52, 0, Math.PI * 2);
   ctx.fillStyle = '#0d9488';
   ctx.fill();
   ctx.strokeStyle = '#5eead4';
@@ -250,143 +252,105 @@ function drawMole(ctx, mode, n, t) {
   ctx.fillStyle = '#ffffff';
   ctx.font = FS.hud;
   ctx.textAlign = 'center';
-  ctx.fillText(`n = ${n.toFixed(1)}`, 370, 184);
+  ctx.fillText(`n = ${n.toFixed(1)}`, 370, 194);
   ctx.font = FS.label;
-  ctx.fillText('mol', 370, 212);
+  ctx.fillText('mol', 370, 222);
   ctx.textAlign = 'left';
 
-  // 双向箭头
   ctx.strokeStyle = '#5eead4';
   ctx.lineWidth = 3;
-  ctx.beginPath(); ctx.moveTo(282, 188); ctx.lineTo(314, 188); ctx.stroke();
-  ctx.beginPath(); ctx.moveTo(426, 188); ctx.lineTo(462, 188); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(282, 198); ctx.lineTo(314, 198); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(426, 198); ctx.lineTo(462, 198); ctx.stroke();
 
-  // 右侧宏观展示（随幕切换重点）
   const rx = 472;
   ctx.strokeStyle = '#fbbf24';
   ctx.lineWidth = 2;
-  ctx.strokeRect(rx, 94, 234, 190);
+  ctx.strokeRect(rx, 98, 234, 200);
   if (mode === 'gas') {
     const barW = Math.min(200, (n / 3) * 200);
     ctx.fillStyle = 'rgba(251,191,36,0.28)';
-    ctx.fillRect(rx + 17, 130, barW, 90);
+    ctx.fillRect(rx + 17, 136, barW, 90);
     ctx.strokeStyle = '#fbbf24';
-    ctx.strokeRect(rx + 17, 130, barW, 90);
+    ctx.strokeRect(rx + 17, 136, barW, 90);
     ctx.fillStyle = '#fef3c7';
     ctx.font = FS.hudSub;
-    ctx.fillText(`标况体积 ${volGas} L`, rx + 18, 256);
+    ctx.fillText(`标况体积 ${volGas} L`, rx + 18, 264);
   } else if (mode === 'solution') {
     const h = Math.min(130, 50 + n * 24);
     ctx.fillStyle = 'rgba(167,139,250,0.42)';
-    ctx.fillRect(rx + 42, 260 - h, 150, h);
+    ctx.fillRect(rx + 42, 272 - h, 150, h);
     ctx.fillStyle = '#ede9fe';
     ctx.font = FS.hudSub;
-    ctx.fillText(`1 L 溶液 c=${n.toFixed(1)} M`, rx + 20, 122);
+    ctx.fillText(`1 L 溶液 c=${n.toFixed(1)} M`, rx + 20, 128);
   } else {
     ctx.fillStyle = '#fef3c7';
     ctx.font = FS.hudSub;
-    ctx.fillText(`H₂O 质量: ${massH2O} g`, rx + 18, 152);
-    ctx.fillText(`标况气体: ${volGas} L`, rx + 18, 198);
-    ctx.fillText(`1L 浓度: ${n.toFixed(1)} mol/L`, rx + 18, 244);
+    ctx.fillText(`H₂O 质量: ${massH2O} g`, rx + 18, 158);
+    ctx.fillText(`标况气体: ${volGas} L`, rx + 18, 206);
+    ctx.fillText(`1L 浓度: ${n.toFixed(1)} mol/L`, rx + 18, 254);
   }
-
   canvasHud(ctx, {
     x: 16, y: 12,
-    lines: [{ text: `枢纽换算：n = m/M = V/22.4 = N/Nₐ = cV`, font: FS.label, color: '#5eead4' }],
+    lines: [{ text: '枢纽换算：n = m/M = V/22.4 = N/Nₐ = cV', font: FS.label, color: '#5eead4' }],
   });
 }
 
-function drawIonic(ctx, mode, pct, t) {
+function drawIonicBasic(ctx, mode, pct, t) {
   const ratio = pct / 100;
-  // 烧杯
   ctx.strokeStyle = '#94a3b8';
   ctx.lineWidth = 3;
   ctx.beginPath();
-  ctx.moveTo(80, 90); ctx.lineTo(80, 290); ctx.lineTo(440, 290); ctx.lineTo(440, 90);
+  ctx.moveTo(80, 96); ctx.lineTo(80, 304); ctx.lineTo(440, 304); ctx.lineTo(440, 96);
   ctx.stroke();
   ctx.fillStyle = 'rgba(56,189,248,0.16)';
-  ctx.fillRect(82, 118, 356, 170);
-
-  // 围观离子 Na+ 与 Cl- 自由游动
+  ctx.fillRect(82, 124, 356, 178);
   for (let i = 0; i < 6; i++) {
     const x = 110 + ((i * 62 + Math.sin(t * 1.6 + i) * 32 + 280) % 290);
-    const y = 144 + ((i * 39 + Math.cos(t * 1.4 + i * 2) * 20 + 110) % 98);
+    const y = 152 + ((i * 39 + Math.cos(t * 1.4 + i * 2) * 20 + 110) % 98);
     drawParticle(ctx, x, y, 15, i % 2 ? '#60a5fa' : '#34d399', i % 2 ? 'Na⁺' : 'Cl⁻');
   }
-
-  // BaSO4 沉淀颗粒随比例增多沉底
   const pptCount = Math.round(ratio * 10);
   for (let i = 0; i < pptCount; i++) {
-    const px = 116 + i * 29;
-    const py = 272 - (i % 2) * 14;
-    drawParticle(ctx, px, py, 12, '#f8fafc', '');
+    drawParticle(ctx, 116 + i * 29, 286 - (i % 2) * 14, 12, '#f8fafc', '');
   }
-  // 未沉淀的 SO4^2- 或气泡
   if (mode === 'conditions') {
     for (let i = 0; i < 5; i++) {
       const bx = 150 + i * 52 + Math.sin(t * 3 + i) * 6;
-      const by = 240 - ((t * 48 + i * 35) % 130);
+      const by = 252 - ((t * 48 + i * 35) % 130);
       ctx.beginPath(); ctx.arc(bx, by, 7, 0, Math.PI * 2);
       ctx.strokeStyle = '#fde047'; ctx.lineWidth = 2; ctx.stroke();
     }
-  } else {
-    const freeLeft = Math.max(0, 6 - Math.round(ratio * 6));
-    for (let i = 0; i < freeLeft; i++) {
-      const fx = 140 + i * 48 + Math.cos(t * 2 + i) * 14;
-      const fy = 165 + Math.sin(t * 2 + i) * 18;
-      drawParticle(ctx, fx, fy, 16, '#fb923c', 'SO₄²⁻');
-    }
   }
-
   canvasHud(ctx, {
     x: 724, y: 18, align: 'right',
     lines: [
-      { text: 'Ba²⁺ + SO₄²⁻ = BaSO₄↓', font: FS.hudSub, color: '#fde047' },
-      { text: `反应进度 ${pct}% · 沉淀晶粒 ${pptCount}`, font: FS.label, color: '#e2e8f0' },
-      { text: 'Na⁺、Cl⁻ 仅围观不参与', font: FS.small, color: '#93c5fd' },
+      { text: '基础速览：Ba²⁺ + SO₄²⁻ = BaSO₄↓', font: FS.hudSub, color: '#fde047' },
+      { text: `反应进度 ${pct}% · 可切「✨ 进阶精装版」`, font: FS.small, color: '#5eead4' },
     ],
   });
 }
 
-function drawRedox(ctx, mode, pct, t) {
+function drawRedoxBasic(ctx, mode, pct, t) {
   const p = pct / 100;
-  // 左侧还原剂（失电子）与右侧氧化剂（得电子）
-  drawParticle(ctx, 160, 178, 48, '#f59e0b', mode === 'bridge' ? 'Cu' : 'Na');
-  drawParticle(ctx, 580, 178, 48, '#22c55e', mode === 'bridge' ? 'NO₃⁻' : 'Cl');
-
-  // 电子沿抛物线轨迹从左飞向右
-  const animP = (p * 0.7 + ((t * 0.45) % 1) * 0.3);
+  drawParticle(ctx, 160, 186, 48, '#f59e0b', mode === 'bridge' ? 'Cu' : 'Na');
+  drawParticle(ctx, 580, 186, 48, '#22c55e', mode === 'bridge' ? 'NO₃⁻' : 'Cl');
+  const animP = p * 0.7 + ((t * 0.45) % 1) * 0.3;
   const ex = 210 + (530 - 210) * animP;
-  const ey = 178 - Math.sin(animP * Math.PI) * 95;
+  const ey = 186 - Math.sin(animP * Math.PI) * 95;
   ctx.strokeStyle = 'rgba(250,204,21,0.55)';
   ctx.lineWidth = 3;
   ctx.setLineDash([8, 6]);
   ctx.beginPath();
-  ctx.moveTo(210, 178);
-  ctx.quadraticCurveTo(370, 56, 530, 178);
+  ctx.moveTo(210, 186);
+  ctx.quadraticCurveTo(370, 62, 530, 186);
   ctx.stroke();
   ctx.setLineDash([]);
   drawParticle(ctx, ex, ey, 14, '#facc15', 'e⁻');
-
-  // 底部化合价数轴
-  ctx.strokeStyle = '#94a3b8';
-  ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.moveTo(70, 278); ctx.lineTo(670, 278); ctx.stroke();
-  [-2, -1, 0, 1, 2, 4, 5].forEach((v, idx) => {
-    const x = 110 + idx * 86;
-    ctx.beginPath(); ctx.moveTo(x, 270); ctx.lineTo(x, 286); ctx.stroke();
-    ctx.fillStyle = '#cbd5e1';
-    ctx.font = FS.small;
-    ctx.textAlign = 'center';
-    ctx.fillText(v > 0 ? `+${v}` : String(v), x, 306);
-  });
-  ctx.textAlign = 'left';
-
   canvasHud(ctx, {
     x: 16, y: 12,
     lines: [
-      { text: '升 · 失 · 氧（还原剂）  →  降 · 得 · 还（氧化剂）', font: FS.label, color: '#fde047' },
-      { text: mode === 'bridge' ? 'Cu(0→+2) 失 2e⁻  =  2N(+5→+4) 得 2e⁻' : '电子转移守恒：失去电子总数 = 得到电子总数', font: FS.small, color: '#bae6fd' },
+      { text: '基础速览：升 · 失 · 氧  →  降 · 得 · 还', font: FS.label, color: '#fde047' },
+      { text: '点右上角可切换「✨ 进阶精装版」看壳层跃迁与双线桥', font: FS.small, color: '#bae6fd' },
     ],
   });
 }
@@ -395,12 +359,8 @@ function drawPeriodic(ctx, mode, zRaw, t) {
   const z = Math.max(1, Math.min(18, Math.round(zRaw)));
   const elInfo = ELEMENTS_18[z];
   const cx = 230;
-  const cy = 174;
-
-  // 原子核
+  const cy = 184;
   drawParticle(ctx, cx, cy, 24, '#ef4444', `+${z}`);
-
-  // 分层轨道与电子动画
   const radii = [54, 88, 122];
   elInfo.shells.forEach((cnt, layer) => {
     const r = radii[layer];
@@ -411,13 +371,9 @@ function drawPeriodic(ctx, mode, zRaw, t) {
     ctx.stroke();
     for (let i = 0; i < cnt; i++) {
       const ang = (i / cnt) * Math.PI * 2 + t * (1.2 - layer * 0.25);
-      const ex = cx + Math.cos(ang) * r;
-      const ey = cy + Math.sin(ang) * r;
-      drawParticle(ctx, ex, ey, 7, layer === elInfo.shells.length - 1 ? '#38bdf8' : '#fde047', '');
+      drawParticle(ctx, cx + Math.cos(ang) * r, cy + Math.sin(ang) * r, 7, layer === elInfo.shells.length - 1 ? '#38bdf8' : '#fde047', '');
     }
   });
-
-  // 右侧位构性信息卡
   canvasHud(ctx, {
     x: 724, y: 26, align: 'right',
     lines: [
@@ -432,69 +388,57 @@ function drawPeriodic(ctx, mode, zRaw, t) {
 function drawEquilibrium(ctx, mode, tempK, t) {
   const speed = (tempK - 220) / 140;
   const catalystOn = mode === 'catalyst';
-
-  // 左半边：分子碰撞容器
   ctx.strokeStyle = '#60a5fa';
   ctx.lineWidth = 2;
-  ctx.strokeRect(24, 96, 300, 198);
-  const redCount = Math.round(6 + ((tempK - 300) / 400) * 6); // 放热反应升温逆移 → 反应物增多
+  ctx.strokeRect(24, 102, 300, 206);
+  const redCount = Math.round(6 + ((tempK - 300) / 400) * 6);
   for (let i = 0; i < 14; i++) {
     const isReactant = i < redCount;
     const x = 44 + Math.abs(Math.sin(t * speed * (0.7 + (i % 4) * 0.2) + i * 1.7)) * 260;
-    const y = 116 + Math.abs(Math.cos(t * speed * (0.6 + (i % 3) * 0.25) + i * 2.3)) * 158;
+    const y = 122 + Math.abs(Math.cos(t * speed * (0.6 + (i % 3) * 0.25) + i * 2.3)) * 166;
     drawParticle(ctx, x, y, 10, isReactant ? '#f97316' : '#2dd4bf', '');
   }
   ctx.fillStyle = '#e2e8f0';
   ctx.font = FS.small;
-  ctx.fillText(`橙=反应物(${redCount})  青=产物(${14 - redCount})`, 26, 86);
+  ctx.fillText(`橙=反应物(${redCount})  青=产物(${14 - redCount})`, 26, 92);
 
-  // 右半边：活化能山峰 或 v正/v逆 曲线
   const gx = 356;
   ctx.strokeStyle = '#94a3b8';
   ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.moveTo(gx, 286); ctx.lineTo(712, 286); ctx.stroke();
-  ctx.beginPath(); ctx.moveTo(gx, 100); ctx.lineTo(gx, 286); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(gx, 300); ctx.lineTo(712, 300); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(gx, 106); ctx.lineTo(gx, 300); ctx.stroke();
 
   if (mode === 'collision' || mode === 'catalyst') {
-    // 活化能曲线
     ctx.strokeStyle = '#fb923c';
     ctx.lineWidth = 3;
     ctx.beginPath();
-    ctx.moveTo(gx + 10, 232);
-    ctx.bezierCurveTo(gx + 110, 232, gx + 140, 108, gx + 200, 108);
-    ctx.bezierCurveTo(gx + 260, 108, gx + 270, 256, gx + 340, 256);
+    ctx.moveTo(gx + 10, 242);
+    ctx.bezierCurveTo(gx + 110, 242, gx + 140, 114, gx + 200, 114);
+    ctx.bezierCurveTo(gx + 260, 114, gx + 270, 266, gx + 340, 266);
     ctx.stroke();
     if (catalystOn) {
       ctx.strokeStyle = '#2dd4bf';
       ctx.setLineDash([7, 5]);
       ctx.beginPath();
-      ctx.moveTo(gx + 10, 232);
-      ctx.bezierCurveTo(gx + 110, 232, gx + 140, 168, gx + 200, 168);
-      ctx.bezierCurveTo(gx + 260, 168, gx + 270, 256, gx + 340, 256);
+      ctx.moveTo(gx + 10, 242);
+      ctx.bezierCurveTo(gx + 110, 242, gx + 140, 174, gx + 200, 174);
+      ctx.bezierCurveTo(gx + 260, 174, gx + 270, 266, gx + 340, 266);
       ctx.stroke();
       ctx.setLineDash([]);
       ctx.fillStyle = '#5eead4';
       ctx.font = FS.small;
-      ctx.fillText('催化剂降低活化能 Ea', gx + 128, 160);
+      ctx.fillText('催化剂降低活化能 Ea', gx + 128, 166);
     }
   } else {
-    // v正 下降、v逆 上升交汇于平衡
     ctx.strokeStyle = '#f97316';
     ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.moveTo(gx + 10, 120);
-    ctx.quadraticCurveTo(gx + 130, 198, gx + 340, 198);
-    ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(gx + 10, 126); ctx.quadraticCurveTo(gx + 130, 206, gx + 340, 206); ctx.stroke();
     ctx.strokeStyle = '#2dd4bf';
-    ctx.beginPath();
-    ctx.moveTo(gx + 10, 276);
-    ctx.quadraticCurveTo(gx + 130, 198, gx + 340, 198);
-    ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(gx + 10, 286); ctx.quadraticCurveTo(gx + 130, 206, gx + 340, 206); ctx.stroke();
     ctx.fillStyle = '#fde047';
     ctx.font = FS.label;
-    ctx.fillText('v正 = v逆 ≠ 0', gx + 190, 186);
+    ctx.fillText('v正 = v逆 ≠ 0', gx + 190, 194);
   }
-
   canvasHud(ctx, {
     x: 16, y: 10,
     lines: [{ text: `温度 T = ${tempK} K · 放热反应升温向逆向移动`, font: FS.label, color: '#fde047' }],
@@ -510,62 +454,45 @@ function drawOrganic(ctx, mode, stageRaw, t) {
     '③ 乙醛 CH₃CHO（醛基 -CHO · 银镜反应）',
     '④ 乙酸 CH₃COOH（羧基 -COOH · 酯化）',
   ];
-
-  // 绘制两个核心碳骨架 + 动态官能团节点
   const c1x = 240;
   const c2x = 410;
-  const cy = 186;
+  const cy = 196;
   ctx.strokeStyle = '#94a3b8';
   ctx.lineWidth = 5;
   ctx.beginPath(); ctx.moveTo(c1x, cy); ctx.lineTo(c2x, cy); ctx.stroke();
   if (stage === 1) {
-    // 双键 π 键微动
     const pulse = Math.sin(t * 3) * 2;
     ctx.strokeStyle = '#38bdf8';
     ctx.beginPath(); ctx.moveTo(c1x, cy - 12 - pulse); ctx.lineTo(c2x, cy - 12 - pulse); ctx.stroke();
   }
   drawParticle(ctx, c1x, cy, 30, '#334155', 'C');
   drawParticle(ctx, c2x, cy, 30, '#334155', 'C');
-
-  // 右侧官能团高亮球
   const fx = 556;
-  const fy = 186 + Math.sin(t * 2.2) * 4;
+  const fy = 196 + Math.sin(t * 2.2) * 4;
   ctx.strokeStyle = '#f59e0b';
   ctx.lineWidth = 4;
   ctx.beginPath(); ctx.moveTo(c2x + 30, cy); ctx.lineTo(fx - 38, fy); ctx.stroke();
   const groupTag = stage === 1 ? 'C=C' : stage === 2 ? '-OH' : stage === 3 ? '-CHO' : '-COOH';
   const groupCol = stage === 1 ? '#0ea5e9' : stage === 2 ? '#10b981' : stage === 3 ? '#f59e0b' : '#ef4444';
   drawParticle(ctx, fx, fy, 42, groupCol, groupTag);
-
-  if (mode === 'ester') {
-    ctx.fillStyle = '#fde047';
-    ctx.font = FS.hudSub;
-    ctx.fillText('示踪口诀：羧酸脱 -OH，醇脱 -H（¹⁸O 留在酯中）', 76, 286);
-  } else {
-    ctx.fillStyle = '#cbd5e1';
-    ctx.font = FS.label;
-    ctx.fillText('碳骨架不变，真正决定化学性质的是右侧官能团按钮', 110, 286);
-  }
-
-  canvasHud(ctx, {
-    x: 16, y: 12,
-    lines: [{ text: names[stage], font: FS.hudSub, color: '#5eead4' }],
-  });
+  ctx.fillStyle = mode === 'ester' ? '#fde047' : '#cbd5e1';
+  ctx.font = mode === 'ester' ? FS.hudSub : FS.label;
+  ctx.fillText(mode === 'ester' ? '示踪口诀：羧酸脱 -OH，醇脱 -H（¹⁸O 留在酯中）' : '碳骨架不变，真正决定化学性质的是右侧官能团按钮', 76, 304);
+  canvasHud(ctx, { x: 16, y: 12, lines: [{ text: names[stage], font: FS.hudSub, color: '#5eead4' }] });
 }
 
 /* ---------- 主视图 ---------- */
 export async function renderChemistryAnimLab(view) {
-  const watched = loadWatched();
-  let unitIdx = 0;
+  const watched = loadSet(WATCHED_KEY);
+  const badges = loadSet(BADGE_KEY);
+  let manifest = null;
+  let unitIdx = 1; // 默认落到「离子反应（✨ 进阶精装版）」方便首屏直接体验标杆画质与柔和配音
   let sceneIdx = 0;
-  let playing = false;
-  let voiceOn = true;
-  let rate = 1.0;
-  let sliderVal = CHEM_UNITS[0].slider.value;
-  let sceneStartedAt = 0;
+  let tier = 'pro'; // 'basic' | 'pro'
+  let chimeOn = true;
+  let sliderVal = CHEM_UNITS[unitIdx].slider.value;
   let rafId = 0;
-  let advanceTimer = null;
-  let speechToken = 0;
+  let autoNextTimer = null;
   let destroyed = false;
 
   const root = el('div', { class: 'ca-wrap' });
@@ -577,161 +504,195 @@ export async function renderChemistryAnimLab(view) {
     el('button', { class: 'back', text: '‹', onclick: () => navigate('#/subjects') }),
     el('div', { style: 'flex:1;min-width:0' }, [
       el('h1', { text: '化学动画与有声导读' }),
-      el('div', { class: 'sub', text: '体系化 6 单元 · 每节 3–5 分钟配音微观动画' }),
+      el('div', { class: 'sub', text: '柔和神经配音 · 基础/进阶双档 · 思维导图' }),
     ]),
   ]));
 
   const heroStats = el('div', { class: 'ca-prog' });
-  const hero = el('section', { class: 'ca-hero' }, [
-    el('div', { class: 'ca-kicker', text: 'Chemistry Visual Lab · 体系化微课' }),
+  root.appendChild(el('section', { class: 'ca-hero' }, [
+    el('div', { class: 'ca-kicker', text: 'Chemistry Visual Studio · v2 柔和有声版' }),
     el('h2', { text: CHEM_ROADMAP.title }),
     el('p', { text: CHEM_ROADMAP.intro }),
     heroStats,
-  ]);
-  root.appendChild(hero);
+  ]));
 
   const tabsHost = el('div', { class: 'ca-tabs' });
-  root.appendChild(tabsHost);
-
   const stageHost = el('section', { class: 'ca-stage' });
-  root.appendChild(stageHost);
-
   const mindHost = el('section', { class: 'ca-card' });
-  root.appendChild(mindHost);
-
   const resHost = el('section', { class: 'ca-card' });
-  root.appendChild(resHost);
+  root.append(tabsHost, stageHost, mindHost, resHost);
 
-  function stopPlayback() {
-    playing = false;
-    speechToken += 1;
-    if (advanceTimer) { clearTimeout(advanceTimer); advanceTimer = null; }
-    try { window.speechSynthesis?.cancel(); } catch { /* ignore */ }
-  }
+  let canvasEl = null;
+  let scrubInput = null;
+  let timeLabel = null;
+  let cueNodes = [];
+  let questBox = null;
 
   function currentUnit() { return CHEM_UNITS[unitIdx]; }
   function currentScene() { return currentUnit().scenes[sceneIdx]; }
+  function currentClip() {
+    const arr = manifest?.units?.[currentUnit().id];
+    return Array.isArray(arr) ? arr[sceneIdx] || null : null;
+  }
+  function useProNow() {
+    return tier === 'pro' && PRO_UNITS.has(currentUnit().id);
+  }
+
+  function clearAutoNext() {
+    if (autoNextTimer) { clearTimeout(autoNextTimer); autoNextTimer = null; }
+  }
+
+  const player = createMediaPlayer({
+    onEnded: () => {
+      if (destroyed) return;
+      const u = currentUnit();
+      if (sceneIdx < u.scenes.length - 1) {
+        clearAutoNext();
+        autoNextTimer = setTimeout(() => {
+          if (destroyed) return;
+          if (chimeOn) playSoftChime(680);
+          sceneIdx += 1;
+          loadCurrentScene(true);
+        }, 900);
+      } else {
+        watched.add(u.id);
+        saveSet(WATCHED_KEY, watched);
+        if (chimeOn) playSoftChime(880);
+        updateHeroStats();
+        renderTabs();
+        renderStage();
+        toast(`🎉 「${u.title}」已学完！下方可看思维导图或直达刷题`);
+      }
+    },
+    onTick: (cur, dur) => {
+      syncScrubAndCues(cur, dur);
+    },
+  });
+
+  function syncScrubAndCues(cur, dur) {
+    const safeDur = Math.max(1, dur || 1);
+    if (scrubInput && document.activeElement !== scrubInput) {
+      scrubInput.value = String(Math.min(1000, Math.round((cur / safeDur) * 1000)));
+    }
+    if (timeLabel) {
+      timeLabel.textContent = `${fmtTime(cur)} / ${fmtTime(safeDur)}`;
+    }
+    const clip = currentClip();
+    const cues = clip?.cues;
+    if (cueNodes.length && cues) {
+      const activeIdx = activeCueIndex(cues, cur);
+      cueNodes.forEach((node, i) => node.classList.toggle('active', i === activeIdx));
+    }
+  }
+
+  function loadCurrentScene(autoPlay = false) {
+    clearAutoNext();
+    const sc = currentScene();
+    const clip = currentClip();
+    player.load(clip, sc.voice, sc.sec);
+    renderStage();
+    if (autoPlay) {
+      player.play();
+      renderStage();
+    }
+  }
 
   function updateHeroStats() {
-    const hasTts = typeof window !== 'undefined' && 'speechSynthesis' in window;
     heroStats.replaceChildren(
-      el('span', { class: 'ca-pill', text: `📚 体系进度：已学 ${watched.size} / ${CHEM_UNITS.length} 单元` }),
-      el('span', { class: 'ca-pill', text: '⏱️ 每节 3.5–4.5 分钟' }),
-      el('span', { class: 'ca-pill', text: hasTts ? '🔊 支持中文配音讲解' : '💬 字幕自动播讲模式' }),
+      el('span', { class: 'ca-pill', text: `📚 已学 ${watched.size} / ${CHEM_UNITS.length} 单元` }),
+      el('span', { class: 'ca-pill pro', text: `✨ 进阶精装：离子反应 · 氧化还原` }),
+      el('span', { class: 'ca-pill', text: manifest ? '🎙️ Xiaoxiao 柔和女声已就绪' : '🎙️ 加载柔和配音中…' }),
     );
   }
 
   function renderTabs() {
-    tabsHost.replaceChildren(...CHEM_UNITS.map((u, idx) => el('button', {
-      type: 'button',
-      class: `ca-tab${idx === unitIdx ? ' active' : ''}`,
-      onclick: () => {
-        if (idx === unitIdx) return;
-        stopPlayback();
-        unitIdx = idx;
-        sceneIdx = 0;
-        sliderVal = u.slider.value;
-        renderAll();
-      },
-    }, [
-      el('div', { class: 'ca-tab-top' }, [
-        el('span', { class: 'ca-tab-stage', text: `${u.order}. ${u.stage.split(' · ')[0]}` }),
-        el('span', { style: 'font-size:11px;color:#0f766e;font-weight:800', text: watched.has(u.id) ? '✓ 已学' : u.durationLabel }),
-      ]),
-      el('div', { class: 'ca-tab-ttl', text: `${u.icon} ${u.title}` }),
-      el('div', { class: 'ca-tab-sub', text: u.subtitle }),
-    ])));
+    tabsHost.replaceChildren(...CHEM_UNITS.map((u, idx) => {
+      const hasPro = PRO_UNITS.has(u.id);
+      return el('button', {
+        type: 'button',
+        class: `ca-tab${idx === unitIdx ? ' active' : ''}`,
+        onclick: () => {
+          if (idx === unitIdx) return;
+          clearAutoNext();
+          player.pause();
+          unitIdx = idx;
+          sceneIdx = 0;
+          tier = PRO_UNITS.has(u.id) ? 'pro' : 'basic';
+          sliderVal = u.slider.value;
+          loadCurrentScene(false);
+          renderAll();
+        },
+      }, [
+        el('div', { class: 'ca-tab-top' }, [
+          el('span', { class: 'ca-tab-stage', text: `${u.order}. ${u.stage.split(' · ')[0]}` }),
+          hasPro
+            ? el('span', { class: 'ca-tab-pro', text: badges.has(u.id) ? '✨ 进阶 ✓' : '✨ 进阶精装' })
+            : el('span', { style: 'font-size:11px;color:#0f766e;font-weight:800', text: watched.has(u.id) ? '✓ 已学' : u.durationLabel }),
+        ]),
+        el('div', { class: 'ca-tab-ttl', text: `${u.icon} ${u.title}` }),
+        el('div', { class: 'ca-tab-sub', text: u.subtitle }),
+      ]);
+    }));
   }
 
-  let canvasEl = null;
-  let progressFill = null;
-  let timeLabel = null;
-  let playBtn = null;
-
-  function scheduleNextScene(token) {
-    if (destroyed || !playing || token !== speechToken) return;
+  function checkQuest() {
     const u = currentUnit();
-    if (sceneIdx < u.scenes.length - 1) {
-      sceneIdx += 1;
-      renderStage();
-      startCurrentScenePlayback();
-    } else {
-      playing = false;
-      watched.add(u.id);
-      saveWatched(watched);
-      updateHeroStats();
+    const q = PRO_CHALLENGES[u.id];
+    if (!q || !questBox) return;
+    if (!badges.has(u.id) && q.check(sliderVal)) {
+      badges.add(u.id);
+      saveSet(BADGE_KEY, badges);
+      if (chimeOn) playSoftChime(940);
+      toast(q.successText);
       renderTabs();
-      renderStage();
-      toast(`🎉 「${u.title}」已学完！可以下方看思维导图或去刷专题`);
+      renderQuestBox();
     }
   }
 
-  function startCurrentScenePlayback() {
-    const token = ++speechToken;
-    if (advanceTimer) { clearTimeout(advanceTimer); advanceTimer = null; }
-    try { window.speechSynthesis?.cancel(); } catch { /* ignore */ }
-
-    const sc = currentScene();
-    sceneStartedAt = performance.now();
-    const fallbackMs = Math.max(8000, Math.round((sc.sec * 1000) / rate));
-
-    if (voiceOn && typeof window !== 'undefined' && 'speechSynthesis' in window && typeof SpeechSynthesisUtterance === 'function') {
-      const utter = new SpeechSynthesisUtterance(sc.voice);
-      utter.lang = 'zh-CN';
-      utter.rate = rate;
-      const v = pickZhVoice();
-      if (v) utter.voice = v;
-
-      let settled = false;
-      const finish = () => {
-        if (settled || destroyed || !playing || token !== speechToken) return;
-        settled = true;
-        if (advanceTimer) { clearTimeout(advanceTimer); advanceTimer = null; }
-        advanceTimer = setTimeout(() => scheduleNextScene(token), 1200);
-      };
-      utter.onend = finish;
-      utter.onerror = () => {
-        if (settled || destroyed || !playing || token !== speechToken) return;
-        // 某些移动端浏览器未授权自动播音时，静默回落到字幕定时推进
-        advanceTimer = setTimeout(() => scheduleNextScene(token), fallbackMs);
-      };
-      try {
-        window.speechSynthesis.speak(utter);
-        // 兜底看门狗，防止个别浏览器漏发 onend
-        advanceTimer = setTimeout(finish, Math.max(fallbackMs + 15000, 65000));
-      } catch {
-        advanceTimer = setTimeout(() => scheduleNextScene(token), fallbackMs);
-      }
-    } else {
-      advanceTimer = setTimeout(() => scheduleNextScene(token), fallbackMs);
-    }
+  function renderQuestBox() {
+    const u = currentUnit();
+    const q = PRO_CHALLENGES[u.id];
+    if (!q || !questBox) return;
+    const done = badges.has(u.id);
+    questBox.className = `ca-quest${done ? ' done' : ''}`;
+    questBox.replaceChildren(
+      el('b', { text: done ? `🏅 ${q.title}（已达成）` : `🎯 ${q.title}` }),
+      el('span', { text: done ? q.successText : q.prompt }),
+    );
   }
 
   function renderStage() {
     const u = currentUnit();
     const sc = currentScene();
-    const elapsedBefore = u.scenes.slice(0, sceneIdx).reduce((a, b) => a + b.sec, 0);
+    const clip = currentClip();
+    const hasPro = PRO_UNITS.has(u.id);
+    const isPro = useProNow();
+    const playing = player.isPlaying();
+    const cur = player.getCurrentTime();
+    const dur = player.getDuration();
 
-    canvasEl = el('canvas', { width: 740, height: 320 });
-    progressFill = el('i');
-    progressFill.style.width = `${Math.round(((sceneIdx + (playing ? 0.1 : 1)) / u.scenes.length) * 100)}%`;
-    timeLabel = el('span', { text: `${fmtTime(elapsedBefore)} / ${fmtTime(u.durationSec)}` });
-
-    playBtn = el('button', {
-      type: 'button',
-      class: 'primary',
-      text: playing ? '⏸ 暂停讲解' : (sceneIdx === 0 ? '▶ 播放有声动画' : '▶ 继续播放'),
-      onclick: () => {
-        if (playing) {
-          stopPlayback();
-          renderStage();
-        } else {
-          playing = true;
-          renderStage();
-          startCurrentScenePlayback();
-        }
+    canvasEl = el('canvas', { width: 740, height: 340 });
+    scrubInput = el('input', {
+      type: 'range',
+      min: '0',
+      max: '1000',
+      value: String(Math.min(1000, Math.round((cur / Math.max(1, dur)) * 1000))),
+      oninput: (e) => {
+        const targetSec = (Number(e.target.value) / 1000) * player.getDuration();
+        player.seek(targetSec);
       },
     });
+    timeLabel = el('span', { text: `${fmtTime(cur)} / ${fmtTime(dur)}` });
+
+    const cues = clip?.cues || [{ start: 0, end: sc.sec, text: sc.voice }];
+    const activeIdx = activeCueIndex(cues, cur);
+    cueNodes = cues.map((c, i) => el('span', {
+      class: `ca-cue${i === activeIdx ? ' active' : ''}`,
+      text: c.text,
+      onclick: () => player.seek(c.start),
+      style: 'cursor:pointer',
+      title: '点击跳到本句播放',
+    }));
 
     const valSpan = el('span', { class: 'val', text: `${sliderVal} ${u.slider.unit}` });
     const rangeInput = el('input', {
@@ -743,40 +704,79 @@ export async function renderChemistryAnimLab(view) {
       oninput: (e) => {
         sliderVal = Number(e.target.value);
         valSpan.textContent = `${sliderVal} ${u.slider.unit}`;
+        checkQuest();
       },
     });
+
+    const tierControl = hasPro
+      ? el('div', { class: 'ca-tier-switch', role: 'group', 'aria-label': '动画版本切换' }, [
+        el('button', {
+          type: 'button',
+          class: !isPro ? 'on' : '',
+          text: '基础版',
+          onclick: () => { if (tier !== 'basic') { tier = 'basic'; renderStage(); } },
+        }),
+        el('button', {
+          type: 'button',
+          class: isPro ? 'on pro-btn' : '',
+          text: '✨ 进阶精装版',
+          onclick: () => { if (tier !== 'pro') { tier = 'pro'; renderStage(); } },
+        }),
+      ])
+      : el('span', { class: 'ca-pill', text: `第 ${sceneIdx + 1} / ${u.scenes.length} 幕 · 基础版(配音已升级)` });
+
+    questBox = PRO_CHALLENGES[u.id] ? el('div', { class: 'ca-quest' }) : null;
+    if (questBox) renderQuestBox();
 
     stageHost.replaceChildren(
       el('div', { class: 'ca-stage-head' }, [
         el('div', {}, [
           el('h3', { text: `${u.icon} ${u.title}` }),
-          el('div', { class: 'ca-stage-sub', text: `${u.stage} · ${u.durationLabel}（5 幕分步讲解）` }),
+          el('div', {
+            class: 'ca-stage-sub',
+            text: `${u.stage} · ${clip ? 'Xiaoxiao 柔和女声' : '字幕播讲'} · 可拖动进度条或点任意句子跳转`,
+          }),
         ]),
-        el('span', { class: 'ca-pill', text: `第 ${sceneIdx + 1} / ${u.scenes.length} 幕` }),
+        tierControl,
       ]),
       el('div', { class: 'ca-canvas-box' }, [canvasEl]),
+      el('div', { class: 'ca-scrub-row' }, [
+        el('span', { text: `第 ${sceneIdx + 1}/5 幕` }),
+        scrubInput,
+        timeLabel,
+      ]),
       el('div', { class: 'ca-subtitle' }, [
         el('div', { class: 'sc-ttl' }, [
           el('span', { text: sc.title }),
-          timeLabel,
+          el('span', { text: isPro ? '✨ 进阶高清机理' : '基础速览模式' }),
         ]),
         el('div', { text: sc.caption }),
-        el('div', { class: 'ca-voice-txt', text: `🎙️ 解说词：${sc.voice}` }),
+        el('div', { class: 'ca-cues' }, [el('span', { text: '🎙️ ' }), ...cueNodes]),
       ]),
-      el('div', { class: 'ca-bar' }, [progressFill]),
       el('div', { class: 'ca-controls' }, [
-        playBtn,
+        el('button', {
+          type: 'button',
+          class: 'primary',
+          text: playing ? '⏸ 暂停讲解' : (cur > 0.5 ? '▶ 继续播放' : '▶ 播放柔和配音'),
+          onclick: () => {
+            if (player.isPlaying()) {
+              clearAutoNext();
+              player.pause();
+            } else {
+              if (chimeOn && cur < 0.2) playSoftChime(620);
+              player.play();
+            }
+            renderStage();
+          },
+        }),
         el('button', {
           type: 'button',
           text: '⏮ 上一幕',
           disabled: sceneIdx === 0,
           onclick: () => {
-            const wasPlaying = playing;
-            stopPlayback();
+            const was = player.isPlaying();
             sceneIdx = Math.max(0, sceneIdx - 1);
-            playing = wasPlaying;
-            renderStage();
-            if (playing) startCurrentScenePlayback();
+            loadCurrentScene(was);
           },
         }),
         el('button', {
@@ -784,40 +784,34 @@ export async function renderChemistryAnimLab(view) {
           text: '⏭ 下一幕',
           disabled: sceneIdx >= u.scenes.length - 1,
           onclick: () => {
-            const wasPlaying = playing;
-            stopPlayback();
+            const was = player.isPlaying();
             sceneIdx = Math.min(u.scenes.length - 1, sceneIdx + 1);
-            playing = wasPlaying;
+            loadCurrentScene(was);
+          },
+        }),
+        el('button', {
+          type: 'button',
+          class: !player.isMuted() ? 'on' : '',
+          text: !player.isMuted() ? '🔊 配音：开' : '🔇 静音字幕',
+          onclick: () => {
+            player.setMuted(!player.isMuted());
             renderStage();
-            if (playing) startCurrentScenePlayback();
           },
         }),
         el('button', {
           type: 'button',
-          class: voiceOn ? 'on' : '',
-          text: voiceOn ? '🔊 配音：开' : '🔇 静音字幕',
+          text: `⚡ ${player.getRate()}×`,
           onclick: () => {
-            voiceOn = !voiceOn;
-            if (playing) {
-              renderStage();
-              startCurrentScenePlayback();
-            } else {
-              renderStage();
-            }
+            const r = player.getRate();
+            player.setRate(r === 1.0 ? 1.25 : r === 1.25 ? 0.85 : 1.0);
+            renderStage();
           },
         }),
         el('button', {
           type: 'button',
-          text: `⚡ 语速 ${rate}×`,
-          onclick: () => {
-            rate = rate === 1.0 ? 1.25 : rate === 1.25 ? 0.85 : 1.0;
-            if (playing) {
-              renderStage();
-              startCurrentScenePlayback();
-            } else {
-              renderStage();
-            }
-          },
+          class: chimeOn ? 'on' : '',
+          text: chimeOn ? '🔔 轻音效' : '🔕 静音效',
+          onclick: () => { chimeOn = !chimeOn; renderStage(); },
         }),
       ]),
       el('div', { class: 'ca-steps' }, u.scenes.map((s, i) => el('button', {
@@ -825,12 +819,9 @@ export async function renderChemistryAnimLab(view) {
         class: `ca-step${i === sceneIdx ? ' active' : i < sceneIdx ? ' done' : ''}`,
         text: `${i + 1}. ${s.title.replace(/^第 \d+ 幕 · /, '')}`,
         onclick: () => {
-          const wasPlaying = playing;
-          stopPlayback();
+          const was = player.isPlaying();
           sceneIdx = i;
-          playing = wasPlaying;
-          renderStage();
-          if (playing) startCurrentScenePlayback();
+          loadCurrentScene(was);
         },
       }))),
       el('div', { class: 'ca-slider' }, [
@@ -838,6 +829,7 @@ export async function renderChemistryAnimLab(view) {
         rangeInput,
         valSpan,
       ]),
+      questBox,
     );
   }
 
@@ -916,25 +908,30 @@ export async function renderChemistryAnimLab(view) {
   view.innerHTML = '';
   view.appendChild(root);
 
-  /* 首次进入实验室领取见面礼（服务端幂等） */
   mountLabBonus(root, '.ca-tabs');
 
-  /* 60fps 微观动画循环 */
+  // 异步加载柔和配音清单，加载后自动绑定当前幕 MP3（若用户还没点播放）
+  loadAudioManifest().then((m) => {
+    if (destroyed || !m) return;
+    manifest = m;
+    updateHeroStats();
+    if (!player.isPlaying()) {
+      loadCurrentScene(false);
+    }
+  });
+
   const loop = (now) => {
     if (destroyed) return;
+    player.tick(now);
     if (canvasEl && canvasEl.isConnected) {
-      const ctx = canvasEl.getContext('2d');
+      const ctx = setupHiDpiCanvas(canvasEl, 740, 340);
       if (ctx) {
         const u = currentUnit();
         const sc = currentScene();
-        drawChemScene(ctx, u.id, sc.mode, sliderVal, now / 1000);
-        if (playing && progressFill && timeLabel) {
-          const before = u.scenes.slice(0, sceneIdx).reduce((a, b) => a + b.sec, 0);
-          const inScene = Math.min(sc.sec, ((now - sceneStartedAt) / 1000) * rate);
-          const curTotal = Math.min(u.durationSec, before + inScene);
-          progressFill.style.width = `${Math.min(100, (curTotal / u.durationSec) * 100).toFixed(1)}%`;
-          timeLabel.textContent = `${fmtTime(curTotal)} / ${fmtTime(u.durationSec)}`;
-        }
+        const dur = Math.max(1, player.getDuration());
+        const sceneP = Math.max(0, Math.min(1, player.getCurrentTime() / dur));
+        if (useProNow()) drawProChemScene(ctx, u.id, sc.mode, sliderVal, now / 1000, sceneP);
+        else drawBasicChemScene(ctx, u.id, sc.mode, sliderVal, now / 1000);
       }
     }
     rafId = requestAnimationFrame(loop);
@@ -943,7 +940,8 @@ export async function renderChemistryAnimLab(view) {
 
   return () => {
     destroyed = true;
-    stopPlayback();
+    clearAutoNext();
+    player.destroy();
     if (rafId) cancelAnimationFrame(rafId);
   };
 }
