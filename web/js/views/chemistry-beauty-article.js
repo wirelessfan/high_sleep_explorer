@@ -199,7 +199,7 @@ export async function renderChemistryBeautyArticle(view) {
     shortTitle: '烧杯里的微观宇宙',
     orderNo: 5,
     html: ARTICLE_HTML,
-    ctaLabel: '⚗️ 去刷化学专题',
-    ctaRoute: '#/subjects',
+    ctaLabel: '⚗️ 去化学有声动画馆',
+    ctaRoute: '#/chemistry-anim',
   });
 }

@@ -119,13 +119,25 @@ export const LABS_BY_SUBJECT = {
       hero: true,
     },
   ],
-  chemistry: [],
+  chemistry: [
+    {
+      id: 'chemistry-anim',
+      icon: '⚗️',
+      title: '化学微观动画与有声导读馆',
+      kw: '6 单元 3–5 分钟配音动画 · 思维导图 · 视频仿真',
+      category: '体系微课',
+      route: '#/chemistry-anim',
+      featured: true,
+      hero: true,
+    },
+  ],
 };
 
-/* 各科实验区的标题（数学是「先清错题」，物理是「先建直觉」） */
+/* 各科实验区的标题（数学是「先清错题」，物理是「先建直觉」，化学是「动画导读」） */
 export const LAB_ZONE_TITLE = {
   physics: { title: '互动探索实验室', kicker: '先建直觉' },
   math: { title: '错题专项突破', kicker: '先玩直觉 · 再刷主线' },
+  chemistry: { title: '化学有声动画与思维导读', kicker: '3–5 分钟看懂微观变化' },
 };
 
 /* 年级分组：把 catalog 里的 t.grade 变成带序号的区块标题 */

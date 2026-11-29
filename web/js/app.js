@@ -32,6 +32,7 @@ import { renderFluidWindtunnelLab } from './views/fluid-windtunnel-lab.js';
 import { renderRelativityNuclearLab } from './views/relativity-nuclear-lab.js';
 import { renderMathTrigLab } from './views/math-trig-lab.js';
 import { renderMotorGeneratorLab } from './views/motor-generator-lab.js';
+import { renderChemistryAnimLab } from './views/chemistry-anim-lab.js';
 import { renderEssays, renderEssay } from './views/essays.js';
 
 function registerRoutes() {
@@ -49,6 +50,7 @@ function registerRoutes() {
   route('/relativity-nuclear', renderRelativityNuclearLab);
   route('/math-trig-lab', renderMathTrigLab);
   route('/motor-generator', renderMotorGeneratorLab);
+  route('/chemistry-anim', renderChemistryAnimLab);
   route('/essays', renderEssays);
   route('/essays/:slug', renderEssay);
   route('/intuition-guide', (view) => renderEssay(view, { slug: 'intuition' }));
