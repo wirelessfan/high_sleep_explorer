@@ -122,10 +122,10 @@ export const LABS_BY_SUBJECT = {
   chemistry: [
     {
       id: 'chemistry-anim',
-      icon: '⚗️',
-      title: '化学微观动画与有声导读馆',
-      kw: '6 单元 3–5 分钟配音动画 · 思维导图 · 视频仿真',
-      category: '体系微课',
+      icon: '🔋',
+      title: '化学动画与有声导读（含锂电池专栏）',
+      kw: '7 单元 · 高二深度精装 + 专业配音 · 思维导图',
+      category: '高二微课',
       route: '#/chemistry-anim',
       featured: true,
       hero: true,

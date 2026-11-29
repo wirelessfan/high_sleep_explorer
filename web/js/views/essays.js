@@ -161,6 +161,10 @@ export async function renderEssay(view, params) {
     const { renderMortalsUnderStarsArticle } = await import('./mortals-under-stars-article.js');
     return renderMortalsUnderStarsArticle(view);
   }
+  if (essay && essay.slug === 'battery-chemistry') {
+    const { renderBatteryChemistryArticle } = await import('./battery-chemistry-article.js');
+    return renderBatteryChemistryArticle(view);
+  }
   const root = el('div', { class: 'stack' });
   root.appendChild(el('div', { class: 'topbar' }, [
     el('button', { class: 'back', text: '‹', onclick: () => navigate(COLUMN.route) }),

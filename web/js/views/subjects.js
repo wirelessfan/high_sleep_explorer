@@ -80,7 +80,7 @@ function essayLine() {
     onclick: () => navigate('#/essays'),
   }, [
     el('span', { text: '📖 学习心得体会' }),
-    el('span', { class: 'el-sub', text: '6 篇精选 · 直觉、脑科学、化学之美与成长思考' }),
+    el('span', { class: 'el-sub', text: '7 篇精选 · 含手机/电动车锂电池电化学专栏' }),
     el('span', { class: 'el-go', text: '›' }),
   ]);
 }

@@ -97,6 +97,21 @@ export const ESSAYS = [
     isNew: true,
     ready: true,
   },
+  {
+    slug: 'battery-chemistry',
+    route: '#/essays/battery-chemistry',
+    emoji: '🔋',
+    kicker: '高二选必一 · 电化学硬核专栏 · 手机与新能源车原理',
+    title: '从口袋里的手机到飞驰的电动车：一块锂离子电池里的高二电化学',
+    lead: '用高二原电池与电解池原理彻底解剖手机和新能源车锂电池：摇椅式嵌锂/脱锂、电极反应式速写、磷酸铁锂 LFP vs 三元锂 NCM、SEI 膜与锂枝晶热失控。',
+    date: '2026-11-29',
+    tag: '电化学专栏',
+    tags: ['锂离子电池', '电动车原理', '高二电化学', '原电池与电解池'],
+    sections: ['解剖锂电四大组件', '充放电电极反应式', 'LFP 与三元锂对比', 'SEI 膜与锂枝晶热失控', '电化学大题四步通解'],
+    featured: false,
+    isNew: true,
+    ready: true,
+  },
 ];
 
 export function essayBySlug(slug) {

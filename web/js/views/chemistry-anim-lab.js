@@ -205,6 +205,7 @@ function drawBasicChemScene(ctx, unitId, mode, val, t) {
   else if (unitId === 'periodic') drawPeriodic(ctx, mode, val, t);
   else if (unitId === 'equilibrium') drawEquilibrium(ctx, mode, val, t);
   else if (unitId === 'organic') drawOrganic(ctx, mode, val, t);
+  else if (unitId === 'battery') drawProChemScene(ctx, 'battery', mode, val, t, 0.5);
 }
 
 function drawParticle(ctx, x, y, r, color, label) {
@@ -486,7 +487,7 @@ export async function renderChemistryAnimLab(view) {
   const watched = loadSet(WATCHED_KEY);
   const badges = loadSet(BADGE_KEY);
   let manifest = null;
-  let unitIdx = 1; // 默认落到「离子反应（✨ 进阶精装版）」方便首屏直接体验标杆画质与柔和配音
+  let unitIdx = CHEM_UNITS.length - 1; // 默认落到最新的「手机/电动车锂离子电池」高二深度专栏
   let sceneIdx = 0;
   let tier = 'pro'; // 'basic' | 'pro'
   let chimeOn = true;
@@ -504,13 +505,13 @@ export async function renderChemistryAnimLab(view) {
     el('button', { class: 'back', text: '‹', onclick: () => navigate('#/subjects') }),
     el('div', { style: 'flex:1;min-width:0' }, [
       el('h1', { text: '化学动画与有声导读' }),
-      el('div', { class: 'sub', text: '柔和神经配音 · 基础/进阶双档 · 思维导图' }),
+      el('div', { class: 'sub', text: '7 单元含锂电池专栏 · 基础/高二深度双档' }),
     ]),
   ]));
 
   const heroStats = el('div', { class: 'ca-prog' });
   root.appendChild(el('section', { class: 'ca-hero' }, [
-    el('div', { class: 'ca-kicker', text: 'Chemistry Visual Studio · v2 柔和有声版' }),
+    el('div', { class: 'ca-kicker', text: 'Chemistry Visual Studio · v2.5 高二深度电化学版' }),
     el('h2', { text: CHEM_ROADMAP.title }),
     el('p', { text: CHEM_ROADMAP.intro }),
     heroStats,
@@ -530,12 +531,26 @@ export async function renderChemistryAnimLab(view) {
 
   function currentUnit() { return CHEM_UNITS[unitIdx]; }
   function currentScene() { return currentUnit().scenes[sceneIdx]; }
-  function currentClip() {
-    const arr = manifest?.units?.[currentUnit().id];
-    return Array.isArray(arr) ? arr[sceneIdx] || null : null;
-  }
   function useProNow() {
     return tier === 'pro' && PRO_UNITS.has(currentUnit().id);
+  }
+  function currentClip() {
+    const uid = currentUnit().id;
+    if (useProNow()) {
+      const proArr = manifest?.proUnits?.[uid];
+      if (Array.isArray(proArr) && proArr[sceneIdx]) return proArr[sceneIdx];
+    }
+    const arr = manifest?.units?.[uid];
+    return Array.isArray(arr) ? arr[sceneIdx] || null : null;
+  }
+  function sceneTexts() {
+    const sc = currentScene();
+    const isPro = useProNow();
+    return {
+      title: (isPro && sc.proTitle) || sc.title,
+      caption: (isPro && sc.proCaption) || sc.caption,
+      voice: (isPro && sc.proVoice) || sc.voice,
+    };
   }
 
   function clearAutoNext() {
@@ -588,8 +603,9 @@ export async function renderChemistryAnimLab(view) {
   function loadCurrentScene(autoPlay = false) {
     clearAutoNext();
     const sc = currentScene();
+    const tx = sceneTexts();
     const clip = currentClip();
-    player.load(clip, sc.voice, sc.sec);
+    player.load(clip, tx.voice, sc.sec);
     renderStage();
     if (autoPlay) {
       player.play();
@@ -600,8 +616,8 @@ export async function renderChemistryAnimLab(view) {
   function updateHeroStats() {
     heroStats.replaceChildren(
       el('span', { class: 'ca-pill', text: `📚 已学 ${watched.size} / ${CHEM_UNITS.length} 单元` }),
-      el('span', { class: 'ca-pill pro', text: `✨ 进阶精装：离子反应 · 氧化还原` }),
-      el('span', { class: 'ca-pill', text: manifest ? '🎙️ Xiaoxiao 柔和女声已就绪' : '🎙️ 加载柔和配音中…' }),
+      el('span', { class: 'ca-pill pro', text: '✨ 高二深度精装：锂电池 · 离子反应 · 氧化还原' }),
+      el('span', { class: 'ca-pill', text: manifest ? '🎙️ 高二专业播音（Yunyang）已就绪' : '🎙️ 加载配音中…' }),
     );
   }
 
@@ -664,6 +680,7 @@ export async function renderChemistryAnimLab(view) {
   function renderStage() {
     const u = currentUnit();
     const sc = currentScene();
+    const tx = sceneTexts();
     const clip = currentClip();
     const hasPro = PRO_UNITS.has(u.id);
     const isPro = useProNow();
@@ -684,7 +701,7 @@ export async function renderChemistryAnimLab(view) {
     });
     timeLabel = el('span', { text: `${fmtTime(cur)} / ${fmtTime(dur)}` });
 
-    const cues = clip?.cues || [{ start: 0, end: sc.sec, text: sc.voice }];
+    const cues = clip?.cues || [{ start: 0, end: sc.sec, text: tx.voice }];
     const activeIdx = activeCueIndex(cues, cur);
     cueNodes = cues.map((c, i) => el('span', {
       class: `ca-cue${i === activeIdx ? ' active' : ''}`,
@@ -709,24 +726,40 @@ export async function renderChemistryAnimLab(view) {
     });
 
     const tierControl = hasPro
-      ? el('div', { class: 'ca-tier-switch', role: 'group', 'aria-label': '动画版本切换' }, [
+      ? el('div', { class: 'ca-tier-switch', role: 'group', 'aria-label': '动画与讲解深度切换' }, [
         el('button', {
           type: 'button',
           class: !isPro ? 'on' : '',
-          text: '基础版',
-          onclick: () => { if (tier !== 'basic') { tier = 'basic'; renderStage(); } },
+          text: '基础速览',
+          onclick: () => {
+            if (tier !== 'basic') {
+              const was = player.isPlaying();
+              tier = 'basic';
+              loadCurrentScene(was);
+            }
+          },
         }),
         el('button', {
           type: 'button',
           class: isPro ? 'on pro-btn' : '',
-          text: '✨ 进阶精装版',
-          onclick: () => { if (tier !== 'pro') { tier = 'pro'; renderStage(); } },
+          text: '✨ 高二深度精装',
+          onclick: () => {
+            if (tier !== 'pro') {
+              const was = player.isPlaying();
+              tier = 'pro';
+              loadCurrentScene(was);
+            }
+          },
         }),
       ])
-      : el('span', { class: 'ca-pill', text: `第 ${sceneIdx + 1} / ${u.scenes.length} 幕 · 基础版(配音已升级)` });
+      : el('span', { class: 'ca-pill', text: `第 ${sceneIdx + 1} / ${u.scenes.length} 幕 · 基础版` });
 
     questBox = PRO_CHALLENGES[u.id] ? el('div', { class: 'ca-quest' }) : null;
     if (questBox) renderQuestBox();
+
+    const voiceLabel = isPro || u.id === 'battery'
+      ? '高二深度 · Yunyang 专业沉稳播音'
+      : '基础速览 · Xiaoxiao 柔和女声';
 
     stageHost.replaceChildren(
       el('div', { class: 'ca-stage-head' }, [
@@ -734,7 +767,7 @@ export async function renderChemistryAnimLab(view) {
           el('h3', { text: `${u.icon} ${u.title}` }),
           el('div', {
             class: 'ca-stage-sub',
-            text: `${u.stage} · ${clip ? 'Xiaoxiao 柔和女声' : '字幕播讲'} · 可拖动进度条或点任意句子跳转`,
+            text: `${u.stage} · ${clip ? voiceLabel : '字幕播讲'} · 可拖动进度条或点任意句子跳转`,
           }),
         ]),
         tierControl,
@@ -747,10 +780,10 @@ export async function renderChemistryAnimLab(view) {
       ]),
       el('div', { class: 'ca-subtitle' }, [
         el('div', { class: 'sc-ttl' }, [
-          el('span', { text: sc.title }),
-          el('span', { text: isPro ? '✨ 进阶高清机理' : '基础速览模式' }),
+          el('span', { text: tx.title }),
+          el('span', { text: isPro ? '✨ 高二选必一深度精装' : '基础速览模式' }),
         ]),
-        el('div', { text: sc.caption }),
+        el('div', { text: tx.caption }),
         el('div', { class: 'ca-cues' }, [el('span', { text: '🎙️ ' }), ...cueNodes]),
       ]),
       el('div', { class: 'ca-controls' }, [

@@ -26,6 +26,9 @@ OUT_DIR = ROOT / "assets" / "audio" / "chem"
 DEFAULT_VOICE = "zh-CN-XiaoxiaoNeural"
 DEFAULT_RATE = "-6%"
 DEFAULT_PITCH = "-1Hz"
+PRO_VOICE = "zh-CN-YunyangNeural"
+PRO_RATE = "+0%"
+PRO_PITCH = "+0Hz"
 
 
 def load_units() -> list[dict]:
@@ -128,17 +131,30 @@ async def main() -> None:
     parser.add_argument("--voice", default=DEFAULT_VOICE)
     parser.add_argument("--rate", default=DEFAULT_RATE)
     parser.add_argument("--pitch", default=DEFAULT_PITCH)
+    parser.add_argument("--pro-voice", default=PRO_VOICE)
+    parser.add_argument("--pro-rate", default=PRO_RATE)
+    parser.add_argument("--pro-pitch", default=PRO_PITCH)
     parser.add_argument("--force", action="store_true")
     args = parser.parse_args()
 
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     manifest_path = OUT_DIR / "manifest.json"
-    manifest: dict = {"voice": args.voice, "rate": args.rate, "units": {}}
+    manifest: dict = {
+        "voice": args.voice,
+        "rate": args.rate,
+        "proVoice": args.pro_voice,
+        "proRate": args.pro_rate,
+        "units": {},
+        "proUnits": {},
+    }
     if manifest_path.exists():
         try:
             old = json.loads(manifest_path.read_text(encoding="utf-8"))
-            if isinstance(old, dict) and isinstance(old.get("units"), dict):
-                manifest["units"] = old["units"]
+            if isinstance(old, dict):
+                if isinstance(old.get("units"), dict):
+                    manifest["units"] = old["units"]
+                if isinstance(old.get("proUnits"), dict):
+                    manifest["proUnits"] = old["proUnits"]
         except Exception:
             pass
 
@@ -149,6 +165,7 @@ async def main() -> None:
         uid = u["id"]
         if selected and uid not in selected:
             continue
+        # 基础版配音
         unit_entry: list[dict] = []
         for idx, sc in enumerate(u["scenes"], 1):
             mp3 = OUT_DIR / f"{uid}-s{idx}.mp3"
@@ -157,14 +174,35 @@ async def main() -> None:
                 print(f"SKIP {mp3.name} ({mp3.stat().st_size}B)")
                 unit_entry.append(existing[idx - 1])
                 continue
-            info = await synth_one(sc["voice"], mp3, args.voice, args.rate, args.pitch)
+            # 电池专栏原生即为高二深度，默认直接用专业沉稳音色
+            use_voice = args.pro_voice if uid == "battery" else args.voice
+            use_rate = args.pro_rate if uid == "battery" else args.rate
+            use_pitch = args.pro_pitch if uid == "battery" else args.pitch
+            info = await synth_one(sc["voice"], mp3, use_voice, use_rate, use_pitch)
             print(f"OK   {mp3.name} ({info['bytes']}B, {info['duration']}s, {len(info['cues'])} cues)")
             unit_entry.append(info)
         manifest["units"][uid] = unit_entry
+
+        # 高二深度进阶版配音（专业沉稳 YunyangNeural，仅对含 proVoice 的单元生成）
+        if any(sc.get("proVoice") for sc in u["scenes"]):
+            pro_entry: list[dict] = []
+            for idx, sc in enumerate(u["scenes"], 1):
+                pv = sc.get("proVoice") or sc["voice"]
+                mp3 = OUT_DIR / f"{uid}-pro-s{idx}.mp3"
+                existing_pro = (manifest["proUnits"].get(uid) or [])
+                if not args.force and mp3.exists() and len(existing_pro) >= idx and existing_pro[idx - 1].get("bytes") == mp3.stat().st_size:
+                    print(f"SKIP {mp3.name} ({mp3.stat().st_size}B)")
+                    pro_entry.append(existing_pro[idx - 1])
+                    continue
+                info = await synth_one(pv, mp3, args.pro_voice, args.pro_rate, args.pro_pitch)
+                print(f"PRO  {mp3.name} ({info['bytes']}B, {info['duration']}s, {len(info['cues'])} cues)")
+                pro_entry.append(info)
+            manifest["proUnits"][uid] = pro_entry
+
         manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
 
-    total_files = sum(len(v) for v in manifest["units"].values())
-    total_bytes = sum(x["bytes"] for v in manifest["units"].values() for x in v)
+    total_files = sum(len(v) for v in manifest["units"].values()) + sum(len(v) for v in manifest["proUnits"].values())
+    total_bytes = sum(x["bytes"] for v in manifest["units"].values() for x in v) + sum(x["bytes"] for v in manifest["proUnits"].values() for x in v)
     print(f"\nDONE: {total_files} clips, {total_bytes / 1024 / 1024:.2f} MB -> {manifest_path}")
 
 

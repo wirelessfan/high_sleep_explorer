@@ -8,20 +8,26 @@
 
 import { FS, canvasHud } from './lab-canvas.js';
 
-export const PRO_UNITS = new Set(['ionic', 'redox']);
+export const PRO_UNITS = new Set(['ionic', 'redox', 'battery']);
 
 export const PRO_CHALLENGES = {
   ionic: {
-    title: '微探究挑战：亲眼见证「沉淀生成」与「围观离子」',
-    prompt: '把下方反应比例滑块调到 80% 以上，观察杯底 BaSO₄ 晶格如何堆叠，同时注意 Na⁺ 与 Cl⁻ 数量是否变化。',
+    title: '高二微探究：观测 Ksp 沉淀析出与围观离子守恒',
+    prompt: '把下方反应比例滑块调到 80% 以上，观察 Q > Ksp 时 BaSO₄ 晶格快速析出沉底，同时验证 Na⁺ 与 Cl⁻ 数量恒定不变。',
     check: (val) => val >= 80,
-    successText: '🎉 达成！Ba²⁺ 与 SO₄²⁻ 锁成白色沉淀沉底，而 Na⁺、Cl⁻ 全程未参与反应！',
+    successText: '🎉 达成！Q > Ksp 驱动 Ba²⁺ 与 SO₄²⁻ 析出沉淀，而 Na⁺、Cl⁻ 全程未参与反应！',
   },
   redox: {
-    title: '微探究挑战：捕捉电子跃迁瞬间的「原子半径变化」',
-    prompt: '把下方电子转移进程滑块拉到 90% 以上，观察 Na 失去第 3 层电子后半径如何收缩、Cl 得电子后如何膨胀。',
+    title: '高二微探究：捕捉电子跃迁瞬间的「离子半径重构」',
+    prompt: '把下方电子转移进程滑块拉到 90% 以上，观察 Na(3s¹) 失电子脱壳收缩成 Na⁺、Cl(3p⁵) 得电子膨胀成 Cl⁻。',
     check: (val) => val >= 90,
-    successText: '🎉 达成！电子转移瞬间，Na 脱壳缩成 Na⁺，Cl 得电子胀成 Cl⁻，静电吸合成离子键！',
+    successText: '🎉 达成！电负性差驱动价电子不可逆迁移，伴随 Na⁺ 收缩与 Cl⁻ 膨胀！',
+  },
+  battery: {
+    title: '高二电化学探究：切换满电与低电态，观察「摇椅式」Li⁺ 迁移',
+    prompt: '拖动下方电池电量 SOC 滑块拉到 95% 以上，观察满电态石墨层间高度嵌锂，再切到第 5 幕看低温过充时锂枝晶逼近隔膜的预警。',
+    check: (val) => val >= 95,
+    successText: '🎉 达成！满电时石墨层间高度嵌锂（高化学势），充电过流则易在负极表面析出锂枝晶！',
   },
 };
 
@@ -719,7 +725,277 @@ function drawRedoxPro(ctx, mode, sliderPct, t, sceneP) {
   });
 }
 
+/* ========================================================================
+ * 三、手机与电动汽车 · 锂离子电池原理（高二选必一电化学 5 幕精装）
+ * ======================================================================== */
+
+function drawBatteryCellBase(ctx, soc, t, opts = {}) {
+  const { flowDir = 0, labelTop = '外电路（手机芯片 / 电动车电机）', chargeMode = false } = opts;
+  // 顶部外电路导线
+  ctx.strokeStyle = chargeMode ? '#38bdf8' : '#fbbf24';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(136, 114); ctx.lineTo(136, 56); ctx.lineTo(604, 56); ctx.lineTo(604, 114);
+  ctx.stroke();
+
+  // 中央外电路负载/电源模块
+  ctx.fillStyle = chargeMode ? '#1e3a8a' : '#1e293b';
+  ctx.strokeStyle = chargeMode ? '#60a5fa' : '#facc15';
+  ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.roundRect(246, 36, 248, 38, 12); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = chargeMode ? '#bae6fd' : '#fde047';
+  ctx.font = FS.label;
+  ctx.textAlign = 'center';
+  ctx.fillText(labelTop, 370, 61);
+  ctx.textAlign = 'left';
+
+  // 外电路流动电子（flowDir: +1 放电左→右，-1 充电右→左）
+  if (flowDir !== 0) {
+    for (let i = 0; i < 4; i++) {
+      const f = ((t * 0.35 + i * 0.25) % 1);
+      const ex = flowDir > 0 ? (156 + f * 428) : (584 - f * 428);
+      if (ex < 240 || ex > 500) drawElectron(ctx, ex, 56, 7.5);
+    }
+  }
+
+  // 左侧：层状石墨负极 Li_xC6
+  ctx.fillStyle = 'rgba(30,41,59,0.92)';
+  ctx.strokeStyle = '#60a5fa';
+  ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.roundRect(36, 114, 212, 198, 12); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = '#93c5fd';
+  ctx.font = FS.label;
+  ctx.fillText(chargeMode ? '阴极（石墨 LiₓC₆）' : '负极（石墨 LiₓC₆）', 48, 140);
+  // 石墨碳层片
+  for (let row = 0; row < 4; row++) {
+    const gy = 166 + row * 34;
+    ctx.strokeStyle = '#64748b';
+    ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.moveTo(52, gy); ctx.lineTo(232, gy); ctx.stroke();
+  }
+  // 按 SOC 在石墨层间绘出已嵌入的 Li+
+  const leftLi = Math.round((soc / 100) * 9);
+  for (let i = 0; i < leftLi; i++) {
+    const col = i % 3;
+    const row = Math.floor(i / 3);
+    drawSphere(ctx, 82 + col * 58, 183 + row * 34, 9.5, '#99f6e4', '#14b8a6', '#115e59', 'Li⁺', { font: '800 9px sans-serif', glow: '#2dd4bf', glowBlur: 8 });
+  }
+
+  // 中央：微孔聚烯烃隔膜（PP/PE）
+  ctx.fillStyle = 'rgba(51,65,85,0.65)';
+  ctx.strokeStyle = '#94a3b8';
+  ctx.setLineDash([6, 5]);
+  ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.roundRect(352, 114, 36, 198, 8); ctx.fill(); ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.fillStyle = '#e2e8f0';
+  ctx.font = FS.small;
+  ctx.textAlign = 'center';
+  ctx.fillText('微', 370, 178);
+  ctx.fillText('孔', 370, 204);
+  ctx.fillText('隔', 370, 230);
+  ctx.fillText('膜', 370, 256);
+  ctx.textAlign = 'left';
+
+  // 右侧：层状过渡金属氧化物正极
+  ctx.fillStyle = 'rgba(30,41,59,0.92)';
+  ctx.strokeStyle = '#f59e0b';
+  ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.roundRect(492, 114, 212, 198, 12); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = '#fde68a';
+  ctx.font = FS.label;
+  ctx.fillText(chargeMode ? '阳极（Li₁₋ₓMO₂）' : '正极（Li₁₋ₓMO₂）', 504, 140);
+  for (let row = 0; row < 4; row++) {
+    const gy = 166 + row * 34;
+    ctx.fillStyle = 'rgba(217,119,6,0.45)';
+    ctx.fillRect(508, gy - 4, 180, 8);
+  }
+  const rightLi = Math.max(0, 9 - leftLi);
+  for (let i = 0; i < rightLi; i++) {
+    const col = i % 3;
+    const row = Math.floor(i / 3);
+    drawSphere(ctx, 538 + col * 58, 183 + row * 34, 9.5, '#99f6e4', '#14b8a6', '#115e59', 'Li⁺', { font: '800 9px sans-serif', glow: '#2dd4bf', glowBlur: 8 });
+  }
+
+  // 内电路穿越隔膜的 Li+
+  if (flowDir !== 0) {
+    for (let i = 0; i < 3; i++) {
+      const f = ((t * 0.42 + i * 0.33) % 1);
+      const lx = flowDir > 0 ? (260 + f * 220) : (480 - f * 220);
+      const ly = 166 + i * 48 + Math.sin(t * 2.5 + i) * 5;
+      drawSphere(ctx, lx, ly, 11, '#ccfbf1', '#0d9488', '#134e4a', 'Li⁺', { font: '800 10px sans-serif', glow: '#5eead4' });
+    }
+  }
+}
+
+function drawBatteryPro(ctx, mode, soc, t, sceneP) {
+  drawBackdrop(ctx, '#0f2836');
+
+  if (mode === 'structure') {
+    drawBatteryCellBase(ctx, soc, t, { flowDir: 0, labelTop: '非水有机电解液 LiPF₆ · 通 Li⁺ 阻 e⁻' });
+    ctx.fillStyle = '#fde047';
+    ctx.font = FS.small;
+    ctx.textAlign = 'center';
+    ctx.fillText('⚠️ 严禁使用水溶液：2Li + 2H₂O = 2LiOH + H₂↑（鼓包爆炸）', 370, 332);
+    ctx.textAlign = 'left';
+    return;
+  }
+
+  if (mode === 'discharge') {
+    const dynSoc = Math.max(5, Math.min(100, Math.round(soc * (1 - sceneP * 0.25))));
+    drawBatteryCellBase(ctx, dynSoc, t, { flowDir: 1, labelTop: '⚡ 放电（原电池）→ 驱动芯片/电机', chargeMode: false });
+    ctx.fillStyle = '#fdba74';
+    ctx.font = FS.small;
+    ctx.fillText('负极氧化：LiₓC₆ − xe⁻ = C₆ + xLi⁺', 36, 332);
+    ctx.fillStyle = '#6ee7b7';
+    ctx.fillText('正极还原：Li₁₋ₓMO₂ + xLi⁺ + xe⁻ = LiMO₂', 376, 332);
+    return;
+  }
+
+  if (mode === 'charge') {
+    const dynSoc = Math.max(5, Math.min(100, Math.round(soc * 0.65 + sceneP * 35)));
+    drawBatteryCellBase(ctx, dynSoc, t, { flowDir: -1, labelTop: '🔌 充电（电解池）负接负 · 正接正', chargeMode: true });
+    ctx.fillStyle = '#7dd3fc';
+    ctx.font = FS.small;
+    ctx.fillText('阴极还原（嵌锂）：C₆ + xLi⁺ + xe⁻ = LiₓC₆', 36, 332);
+    ctx.fillStyle = '#fde68a';
+    ctx.fillText('阳极氧化（脱锂）：LiMO₂ − xe⁻ = Li₁₋ₓMO₂ + xLi⁺', 366, 332);
+    return;
+  }
+
+  if (mode === 'materials') {
+    // 幕 4：LFP（橄榄石强 P-O 键） vs NCM（二维层状高能量密度）对比
+    ctx.fillStyle = 'rgba(15,118,110,0.18)';
+    ctx.strokeStyle = '#2dd4bf';
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.roundRect(22, 82, 338, 240, 14); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#5eead4'; ctx.font = FS.hudSub;
+    ctx.fillText('磷酸铁锂 LFP（LiFePO₄）', 40, 114);
+    ctx.fillStyle = '#e2e8f0'; ctx.font = FS.small;
+    ctx.fillText('橄榄石型骨架 · 强 P—O 共价键锁死氧', 40, 142);
+    // 绘 PO4 四面体强键节点 + 一维通道
+    for (let i = 0; i < 3; i++) {
+      const px = 86 + i * 96;
+      drawSphere(ctx, px, 198, 16, '#99f6e4', '#0d9488', '#115e59', 'PO₄', { font: '800 11px sans-serif', glow: '#2dd4bf' });
+      drawSphere(ctx, px + 44, 198 + Math.sin(t * 2 + i) * 4, 9, '#fde68a', '#f59e0b', '#92400e', 'Li⁺', { font: '800 9px sans-serif' });
+    }
+    ctx.fillStyle = '#6ee7b7'; ctx.font = FS.small;
+    ctx.fillText('• 热失控阈值 > 500 ℃，针刺安全极高', 40, 256);
+    ctx.fillText('• 3.2 V · 3000+ 循环 · 冬季扩散较慢', 40, 286);
+
+    ctx.fillStyle = 'rgba(37,99,235,0.18)';
+    ctx.strokeStyle = '#60a5fa';
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.roundRect(380, 82, 338, 240, 14); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#93c5fd'; ctx.font = FS.hudSub;
+    ctx.fillText('三元锂 NCM（镍钴锰）', 398, 114);
+    ctx.fillStyle = '#e2e8f0'; ctx.font = FS.small;
+    ctx.fillText('二维层状通道 · 高电压 3.7 V 长续航', 398, 142);
+    // 绘二维层状快通道
+    for (let r = 0; r < 2; r++) {
+      const ly = 182 + r * 38;
+      ctx.fillStyle = 'rgba(96,165,250,0.45)';
+      ctx.fillRect(402, ly, 290, 8);
+      for (let k = 0; k < 4; k++) {
+        const lx = 420 + ((k * 72 + t * 44) % 256);
+        drawSphere(ctx, lx, ly + 22, 8.5, '#fde68a', '#facc15', '#a16207', 'Li⁺', { font: '800 9px sans-serif' });
+      }
+    }
+    ctx.fillStyle = '#bae6fd'; ctx.font = FS.small;
+    ctx.fillText('• Ni 提容量 · Co 稳结构 · Mn 降成本', 398, 256);
+    ctx.fillStyle = '#fca5a5';
+    ctx.fillText('• 低温强，但 ~200 ℃ 易释氧需严控温', 398, 286);
+
+    canvasHud(ctx, {
+      x: 16, y: 12,
+      lines: [{ text: '结构决定性质：为什么车企分成 LFP（安全长寿）与三元锂（高续航）', font: FS.small, color: '#fde047' }],
+    });
+    return;
+  }
+
+  // 幕 5：低温过流快充 → 负极析锂生长「针状锂枝晶」逼近隔膜引发热失控预警
+  const risk = Math.max(0.15, Math.min(1, (soc / 100) * 0.7 + sceneP * 0.3));
+  // 左侧负极石墨 + SEI 膜
+  ctx.fillStyle = '#1e293b';
+  ctx.strokeStyle = '#60a5fa';
+  ctx.lineWidth = 2;
+  ctx.fillRect(34, 96, 150, 212);
+  ctx.strokeRect(34, 96, 150, 212);
+  ctx.fillStyle = '#93c5fd'; ctx.font = FS.label;
+  ctx.fillText('石墨负极', 58, 132);
+  // SEI 保护膜
+  ctx.fillStyle = 'rgba(45,212,191,0.55)';
+  ctx.fillRect(184, 96, 12, 212);
+  ctx.fillStyle = '#5eead4'; ctx.font = '800 13px sans-serif';
+  ctx.fillText('SEI膜', 168, 326);
+
+  // 中央隔膜
+  ctx.fillStyle = 'rgba(148,163,184,0.35)';
+  ctx.strokeStyle = risk > 0.8 ? '#ef4444' : '#cbd5e1';
+  ctx.lineWidth = 2.4;
+  ctx.fillRect(422, 96, 26, 212);
+  ctx.strokeRect(422, 96, 26, 212);
+  ctx.fillStyle = '#e2e8f0'; ctx.font = FS.small;
+  ctx.fillText('隔膜', 416, 326);
+
+  // 右侧正极
+  ctx.fillStyle = '#1e293b';
+  ctx.strokeStyle = '#f59e0b';
+  ctx.fillRect(576, 96, 130, 212);
+  ctx.strokeRect(576, 96, 130, 212);
+  ctx.fillStyle = '#fde68a'; ctx.font = FS.label;
+  ctx.fillText('正极', 618, 132);
+
+  // 从负极 SEI 表面向右刺出的树枝状银白「锂枝晶」
+  const maxLen = risk * 234;
+  const bases = [138, 198, 256];
+  bases.forEach((by, idx) => {
+    const len = maxLen * (idx === 1 ? 1.0 : 0.78);
+    ctx.save();
+    ctx.strokeStyle = risk > 0.8 ? '#fef08a' : '#e2e8f0';
+    ctx.shadowColor = risk > 0.8 ? '#ef4444' : '#38bdf8';
+    ctx.shadowBlur = risk > 0.8 ? 16 : 8;
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(196, by);
+    ctx.lineTo(196 + len * 0.45, by - 8);
+    ctx.lineTo(196 + len * 0.75, by + 6);
+    ctx.lineTo(196 + len, by);
+    ctx.stroke();
+    // 分叉细枝
+    if (len > 90) {
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(196 + len * 0.45, by - 8); ctx.lineTo(196 + len * 0.65, by - 26);
+      ctx.moveTo(196 + len * 0.7, by + 5); ctx.lineTo(196 + len * 0.88, by + 22);
+      ctx.stroke();
+    }
+    ctx.restore();
+  });
+
+  // 若枝晶刺触隔膜，发出红色内短路热失控警报脉冲
+  if (risk > 0.82) {
+    const pulse = 18 + ((t * 48) % 34);
+    ctx.strokeStyle = 'rgba(239,68,68,0.85)';
+    ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(432, 198, pulse, 0, Math.PI * 2); ctx.stroke();
+  }
+
+  canvasHud(ctx, {
+    x: 16, y: 12,
+    lines: [
+      {
+        text: risk > 0.82 ? '🔥 警告：锂枝晶刺穿隔膜 → 内短路触发热失控！' : `低温快充析锂（Li⁺ + e⁻ = Li）· 枝晶生长 ${Math.round(risk * 100)}%`,
+        font: FS.label,
+        color: risk > 0.82 ? '#fca5a5' : '#fde047',
+      },
+      { text: '工业防线：冬季电池包先预热 + 未来不可燃固态电解质', font: FS.small, color: '#bae6fd' },
+    ],
+  });
+}
+
 export function drawProChemScene(ctx, unitId, mode, sliderVal, t, sceneP) {
   if (unitId === 'ionic') drawIonicPro(ctx, mode, sliderVal, t, sceneP);
   else if (unitId === 'redox') drawRedoxPro(ctx, mode, sliderVal, t, sceneP);
+  else if (unitId === 'battery') drawBatteryPro(ctx, mode, sliderVal, t, sceneP);
 }

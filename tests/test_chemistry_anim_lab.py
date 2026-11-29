@@ -39,9 +39,10 @@ def _load_labs_config():
 
 def test_chemistry_units_systematic_duration_and_voice():
     units = _load_chem_units()
-    assert len(units) == 6
-    assert [u["order"] for u in units] == [1, 2, 3, 4, 5, 6]
-    assert len({u["id"] for u in units}) == 6
+    assert len(units) == 7
+    assert [u["order"] for u in units] == [1, 2, 3, 4, 5, 6, 7]
+    assert len({u["id"] for u in units}) == 7
+    assert any(u["id"] == "battery" for u in units)
 
     for u in units:
         # 每个主题严格控制在 3–5 分钟（180–300 秒）
@@ -105,8 +106,18 @@ def test_xiaoxiao_voiceover_manifest_and_mp3_files_exist():
                 assert cue["end"] >= cue["start"] >= 0 and cue["text"].strip()
 
 
-def test_pro_scenes_cover_ionic_and_redox():
+def test_pro_scenes_cover_ionic_redox_and_battery():
     pro_src = (ROOT / "web/js/chem-pro-scenes.js").read_text(encoding="utf-8")
-    assert "PRO_UNITS = new Set(['ionic', 'redox'])" in pro_src
+    assert "PRO_UNITS = new Set(['ionic', 'redox', 'battery'])" in pro_src
     assert "drawWaterDipole" in pro_src
-    assert "drawIonicPro" in pro_src and "drawRedoxPro" in pro_src
+    assert "drawIonicPro" in pro_src and "drawRedoxPro" in pro_src and "drawBatteryPro" in pro_src
+
+    manifest = json.loads((ROOT / "assets/audio/chem/manifest.json").read_text(encoding="utf-8"))
+    assert "Yunyang" in manifest.get("proVoice", "")
+    for uid in ("ionic", "redox", "battery"):
+        pro_clips = manifest.get("proUnits", {}).get(uid)
+        assert isinstance(pro_clips, list) and len(pro_clips) == 5, f"{uid} 缺少高二深度专业配音"
+        for clip in pro_clips:
+            mp3 = ROOT / clip["file"].lstrip("/")
+            assert mp3.exists() and mp3.stat().st_size > 20000
+            assert len(clip["cues"]) >= 2
