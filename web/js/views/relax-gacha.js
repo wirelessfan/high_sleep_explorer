@@ -285,8 +285,33 @@ export async function renderRelaxGacha(view) {
   let quota = await loadQuota();
   let drawing = false;
   let ledger = [];        // 服务端台账（含核销状态）；拉取失败时退回本机记录
+  let ledgerSummary = {}; // 服务端聚合的全量台账计数（不受 LIMIT 100 截断）
   let ledgerReady = false;
   let prizeCategory = '全部';
+
+  function prizeInfo(pid) {
+    const s = ledgerSummary[pid];
+    const fromState = Number(state.prizes[pid]) || 0;
+    if (!s) return { count: fromState, unlocked: fromState > 0, held: fromState, redeemed: 0, spent: 0 };
+    const held = Number(s.held) || 0;
+    const redeemed = Number(s.redeemed) || 0;
+    const spent = Number(s.spent) || 0;
+    const active = held + redeemed;
+    const count = Math.max(fromState, active);
+    return { count, unlocked: count > 0 || spent > 0, held, redeemed, spent };
+  }
+
+  function mergeLedgerIntoState() {
+    let changed = false;
+    for (const [pid, s] of Object.entries(ledgerSummary)) {
+      const active = (Number(s.held) || 0) + (Number(s.redeemed) || 0);
+      if (active > (Number(state.prizes[pid]) || 0)) {
+        state.prizes[pid] = active;
+        changed = true;
+      }
+    }
+    if (changed) saveState(who, state);
+  }
 
   /* 服务端存档优先：清缓存/换设备不丢收集进度；服务端还没有时回填本机存档。 */
   async function syncServerState() {
@@ -294,6 +319,7 @@ export async function renderRelaxGacha(view) {
       const remote = await api.getGachaState();
       if (remote?.data) {
         state = normalize(JSON.parse(remote.data));
+        mergeLedgerIntoState();
         saveState(who, state);
       } else {
         await api.putGachaState(JSON.stringify(state));
@@ -306,7 +332,22 @@ export async function renderRelaxGacha(view) {
     try {
       const res = await api.getMyLedger();
       ledger = Array.isArray(res?.items) ? res.items : [];
+      if (res?.summary && typeof res.summary === 'object') {
+        ledgerSummary = res.summary;
+      } else {
+        // 兼容旧版服务端无 summary 时从 items 聚合
+        const acc = {};
+        for (const it of ledger) {
+          const pid = it.prize_id;
+          if (!pid) continue;
+          const slot = acc[pid] = acc[pid] || { held: 0, redeemed: 0, spent: 0, total: 0 };
+          if (it.status === 'held' || it.status === 'redeemed' || it.status === 'spent') slot[it.status] += 1;
+          if (it.status !== 'spent') slot.total += 1;
+        }
+        ledgerSummary = acc;
+      }
       ledgerReady = true;
+      mergeLedgerIntoState();
       paint();
     } catch { ledgerReady = false; }
   }
@@ -324,13 +365,12 @@ export async function renderRelaxGacha(view) {
     }
   }
 
-  syncServerState();
-  loadLedger();
+  const syncReady = Promise.all([syncServerState(), loadLedger()]);
 
   function paint() {
     const unlocked = ANIMAL_CARDS.filter((c) => state.counts[c.id]).length;
-    const prizeOwned = PHYSICAL_PRIZES.filter((p) => state.prizes[p.id]).length;
-    const prizeTotal = Object.values(state.prizes).reduce((a, n) => a + (Number(n) || 0), 0);
+    const prizeOwned = PHYSICAL_PRIZES.filter((p) => prizeInfo(p.id).unlocked).length;
+    const prizeTotal = PHYSICAL_PRIZES.reduce((a, p) => a + prizeInfo(p.id).count, 0);
     const root = el('div', { class: 'stack' });
 
     root.appendChild(el('div', { class: 'topbar' }, [
@@ -415,9 +455,9 @@ export async function renderRelaxGacha(view) {
         ? PHYSICAL_PRIZES
         : PHYSICAL_PRIZES.filter((p) => p.category === prizeCategory);
       list.forEach((p) => {
-        const count = state.prizes[p.id] || 0;
-        const tile = prizeTile(p, { locked: !count, count });
-        tile.addEventListener('click', () => showPrizeDetail(p, count));
+        const info = prizeInfo(p.id);
+        const tile = prizeTile(p, { locked: !info.unlocked, count: info.count });
+        tile.addEventListener('click', () => showPrizeDetail(p, info));
         prizeGrid.appendChild(tile);
       });
     }
@@ -530,6 +570,7 @@ export async function renderRelaxGacha(view) {
     if (drawing) return;
     drawing = true;
     try {
+      await syncReady;
       const used = await useQuota(count);
       if (used.quota) quota = used.quota;
       if (!used.ok) { paint(); return; }
@@ -546,6 +587,7 @@ export async function renderRelaxGacha(view) {
     if (drawing) return;
     drawing = true;
     try {
+      await syncReady;
       const used = await usePrizeQuota();
       if (used.quota) quota = used.quota;
       if (!used.ok) { paint(); return; }
@@ -636,7 +678,11 @@ export async function renderRelaxGacha(view) {
     }).close;
   }
 
-  function showPrizeDetail(p, count) {
+  function showPrizeDetail(p, infoOrCount) {
+    const info = typeof infoOrCount === 'object' && infoOrCount
+      ? infoOrCount
+      : { count: Number(infoOrCount) || 0, unlocked: Boolean(infoOrCount), held: Number(infoOrCount) || 0, redeemed: 0 };
+    const count = info.count;
     const rule = EXCHANGE_RULES[p.rarity];
     const heldFeed = rule && ledgerReady
       ? ledger.filter((r) => r.status === 'held' && r.rarity === rule.from)
@@ -644,7 +690,7 @@ export async function renderRelaxGacha(view) {
     const canExchange = !!(rule && heldFeed.length >= rule.cost);
 
     const visual = p.image
-      ? el('img', { class: `pg-detail-img${count ? '' : ' locked'}`, src: p.image, alt: p.name })
+      ? el('img', { class: `pg-detail-img${info.unlocked ? '' : ' locked'}`, src: p.image, alt: p.name })
       : el('div', { style: 'font-size:56px;line-height:1.3', text: p.emoji });
 
     const body = [
@@ -656,10 +702,16 @@ export async function renderRelaxGacha(view) {
       ]),
       el('div', { style: 'font-size:12.5px;color:#6b5b52;line-height:1.8;margin-top:12px', text: p.note }),
     ];
-    if (!count) {
+    if (!info.unlocked) {
       body.push(el('div', { class: 'hint', style: 'margin-top:10px',
         text: canExchange ? '还没抽到过这张券，但小券攒够了可以直接合成它！'
           : '还没抽到，抽卡时有机会获得这张券' }));
+    } else if (ledgerReady && (info.held > 0 || info.redeemed > 0)) {
+      const parts = [];
+      if (info.held > 0) parts.push(`待兑现 ${info.held} 张`);
+      if (info.redeemed > 0) parts.push(`已兑现 ${info.redeemed} 张`);
+      body.push(el('div', { class: 'hint', style: 'margin-top:10px',
+        text: `已获得（${parts.join(' · ')}），可以找爸爸妈妈兑换啦` }));
     } else {
       body.push(el('div', { class: 'hint', style: 'margin-top:10px',
         text: `已经抽到 ${count} 张，可以找爸爸妈妈兑换啦` }));
@@ -676,6 +728,8 @@ export async function renderRelaxGacha(view) {
           try {
             const keys = heldFeed.slice(0, rule.cost).map((r) => r.id);
             await api.exchangePrize(p.rarity, p.id, keys);
+            state.prizes[p.id] = (Number(state.prizes[p.id]) || 0) + 1;
+            saveAndSync();
             toast(`已合成：${p.name}！去找爸爸妈妈兑换吧`);
             dismiss();
             await loadLedger();
@@ -689,7 +743,7 @@ export async function renderRelaxGacha(view) {
     }
     let dismiss = () => {};
     dismiss = openSheet(el('div', { style: 'text-align:center' }, body),
-      { title: count ? '我的实体券' : '实体奖励' }).close;
+      { title: info.unlocked ? '我的实体券' : '实体奖励' }).close;
   }
 
   function showCard(c, count) {

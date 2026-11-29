@@ -471,3 +471,64 @@ def test_crazy_saturday_grants_two_prize_draws_valid_one_week(account, monkeypat
     assert p['remaining'] == 0
 
 
+def test_ledger_reconciles_missing_prize_in_gacha_state(account):
+    """复现并修复「烤鱼套餐已进台账但存档丢失导致图鉴显示未获得」Bug。"""
+    import json
+    client, _, headers = account
+    # 模拟存档漏记 p-kao-yu，但权威台账已有 p-kao-yu (held)
+    client.put('/api/v1/relax/gacha/state', headers=headers,
+               json={'data': json.dumps({'counts': {'tiny-dino': 3}, 'total': 3, 'prizes': {'p-an-mu-xi': 1}, 'prizeHistory': []})})
+    r = client.post('/api/v1/relax/ledger', headers=headers, json={'entries': [
+        {'prize_id': 'p-kao-yu', 'client_key': 'p:p-kao-yu:99001'},
+        {'prize_id': 'p-an-mu-xi', 'client_key': 'p:p-an-mu-xi:99002'},
+        {'prize_id': 'p-an-mu-xi', 'client_key': 'p:p-an-mu-xi:99003'},
+    ]})
+    assert r.status_code == 200 and r.json()['added'] == 3
+
+    # 1) GET /relax/ledger 返回聚合 summary
+    led = client.get('/api/v1/relax/ledger', headers=headers).json()
+    assert led['summary']['p-kao-yu'] == {'held': 1, 'redeemed': 0, 'spent': 0, 'total': 1}
+    assert led['summary']['p-an-mu-xi']['total'] == 2
+
+    # 2) GET /relax/gacha/state 自动以权威台账补齐丢失的烤鱼与安慕希数量
+    st = json.loads(client.get('/api/v1/relax/gacha/state', headers=headers).json()['data'])
+    assert st['prizes']['p-kao-yu'] == 1
+    assert st['prizes']['p-an-mu-xi'] == 2
+
+
+def test_stale_device_put_state_cannot_erase_server_prizes(account):
+    """多端旧缓存回写不得覆盖另一端新中奖的烤鱼套餐；显式清空重置仍正常生效。"""
+    import json
+    client, _, headers = account
+    # 设备 A 抽到烤鱼并同步
+    client.put('/api/v1/relax/gacha/state', headers=headers, json={'data': json.dumps({
+        'counts': {'tiny-dino': 5, 'orange-cat': 2},
+        'total': 7,
+        'prizes': {'p-kao-yu': 1, 'p-an-mu-xi': 3},
+        'prizeHistory': [{'id': 'p-kao-yu', 'name': '烤鱼套餐', 'at': 2000}],
+    })})
+    # 设备 B 拿着旧 localStorage 抽了 1 次普通卡并回写（不含 p-kao-yu）
+    client.put('/api/v1/relax/gacha/state', headers=headers, json={'data': json.dumps({
+        'counts': {'tiny-dino': 4},
+        'total': 5,
+        'prizes': {'p-an-mu-xi': 2, 'p-grape': 1},
+        'prizeHistory': [{'id': 'p-grape', 'name': '葡萄', 'at': 3000}],
+    })})
+    merged = json.loads(client.get('/api/v1/relax/gacha/state', headers=headers).json()['data'])
+    assert merged['prizes']['p-kao-yu'] == 1
+    assert merged['prizes']['p-an-mu-xi'] == 3
+    assert merged['prizes']['p-grape'] == 1
+    assert merged['counts']['tiny-dino'] == 5
+    assert merged['counts']['orange-cat'] == 2
+    assert merged['total'] == 7
+    assert {h['id'] for h in merged['prizeHistory']} == {'p-kao-yu', 'p-grape'}
+
+    # 显式清空（askReset）仍允许清空存档
+    client.put('/api/v1/relax/gacha/state', headers=headers, json={'data': json.dumps({
+        'counts': {}, 'history': [], 'pityR': 0, 'pitySr': 0, 'total': 0, 'prizes': {}, 'prizeHistory': [],
+    })})
+    cleared = json.loads(client.get('/api/v1/relax/gacha/state', headers=headers).json()['data'])
+    assert cleared['total'] == 0 and cleared['counts'] == {} and cleared['prizes'] == {}
+
+
+

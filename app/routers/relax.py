@@ -447,6 +447,116 @@ def _ledger_row(row: sqlite3.Row) -> dict:
     }
 
 
+def _ledger_summary(conn: sqlite3.Connection, user_id: str) -> dict[str, dict]:
+    """聚合该用户全部台账行（不受 LIMIT 100 截断），返回每种实体券的持有/核销/合成计数。"""
+    rows = conn.execute(
+        "SELECT prize_id, status, COUNT(*) AS c FROM relax_prize_ledger "
+        "WHERE user_id=? GROUP BY prize_id, status",
+        (user_id,),
+    ).fetchall()
+    out: dict[str, dict] = {}
+    for r in rows:
+        pid = r["prize_id"]
+        if pid not in PRIZE_REGISTRY:
+            continue
+        slot = out.setdefault(pid, {"held": 0, "redeemed": 0, "spent": 0, "total": 0})
+        st = r["status"]
+        if st in ("held", "redeemed", "spent"):
+            slot[st] += int(r["c"])
+        if st != "spent":
+            slot["total"] += int(r["c"])
+    return out
+
+
+def _reconcile_state_with_ledger(data_str: str | None, summary: dict[str, dict]) -> str | None:
+    """以服务端权威台账为底线补齐存档 prizes，修复多端覆盖或合成后图鉴误显「未获得」。"""
+    if not summary:
+        return data_str
+    if data_str:
+        try:
+            parsed = json.loads(data_str)
+            if not isinstance(parsed, dict):
+                parsed = {}
+        except ValueError:
+            parsed = {}
+    else:
+        parsed = {"counts": {}, "history": [], "pityR": 0, "pitySr": 0, "total": 0,
+                  "prizes": {}, "prizeHistory": []}
+    prizes = parsed.get("prizes")
+    if not isinstance(prizes, dict):
+        prizes = {}
+        parsed["prizes"] = prizes
+    changed = False
+    for pid, slot in summary.items():
+        cur = int(prizes.get(pid) or 0)
+        target = int(slot.get("total") or 0)
+        if target > cur:
+            prizes[pid] = target
+            changed = True
+    if not changed and data_str is not None:
+        return data_str
+    return json.dumps(parsed, ensure_ascii=False)
+
+
+def _merge_gacha_state(existing_str: str | None, incoming_str: str) -> str:
+    """多设备并发写入保护：正常保存做单调合并（取 counts/prizes/total 较大值），防止旧端缓存覆盖掉另一端新中的奖。
+
+    显式清空（counts、prizes 全空且 total==0）保持原样放行。
+    """
+    if not existing_str:
+        return incoming_str
+    try:
+        old = json.loads(existing_str)
+        new = json.loads(incoming_str)
+    except ValueError:
+        return incoming_str
+    if not isinstance(old, dict) or not isinstance(new, dict):
+        return incoming_str
+
+    # 显式重置请求（askReset）：允许清空存档
+    if int(new.get("total") or 0) == 0 and not new.get("counts") and not new.get("prizes"):
+        return incoming_str
+
+    merged = dict(new)
+    changed = False
+
+    for field in ("counts", "prizes"):
+        old_map = old.get(field) if isinstance(old.get(field), dict) else {}
+        new_map = dict(new.get(field)) if isinstance(new.get(field), dict) else {}
+        for k, v in old_map.items():
+            ov = int(v or 0)
+            nv = int(new_map.get(k) or 0)
+            if ov > nv:
+                new_map[k] = ov
+                changed = True
+        if new_map or field in merged:
+            merged[field] = new_map
+
+    old_total = int(old.get("total") or 0)
+    new_total = int(new.get("total") or 0)
+    if old_total > new_total:
+        merged["total"] = old_total
+        changed = True
+
+    old_ph = old.get("prizeHistory") if isinstance(old.get("prizeHistory"), list) else []
+    new_ph = new.get("prizeHistory") if isinstance(new.get("prizeHistory"), list) else []
+    if old_ph:
+        seen = {(h.get("id"), h.get("at")) for h in new_ph if isinstance(h, dict)}
+        extras = [h for h in old_ph if isinstance(h, dict) and (h.get("id"), h.get("at")) not in seen]
+        if extras:
+            combined = sorted(
+                [h for h in new_ph if isinstance(h, dict)] + extras,
+                key=lambda h: int(h.get("at") or 0),
+                reverse=True,
+            )[:30]
+            merged["prizeHistory"] = combined
+            changed = True
+
+    if not changed:
+        return incoming_str
+    return json.dumps(merged, ensure_ascii=False)
+
+
 @router.get("/relax/gacha/state")
 def get_gacha_state(user: sqlite3.Row = Depends(current_user)):
     with db.ro() as conn:
@@ -454,7 +564,9 @@ def get_gacha_state(user: sqlite3.Row = Depends(current_user)):
             "SELECT data, updated_at FROM relax_gacha_state WHERE user_id=?",
             (user["id"],),
         ).fetchone()
-    return {"data": row["data"] if row else None,
+        summary = _ledger_summary(conn, user["id"])
+    reconciled = _reconcile_state_with_ledger(row["data"] if row else None, summary)
+    return {"data": reconciled,
             "updated_at": row["updated_at"] if row else None}
 
 
@@ -466,11 +578,19 @@ def put_gacha_state(body: StatePut, user: sqlite3.Row = Depends(current_user)):
         raise HTTPException(status_code=422, detail="存档不是合法 JSON")
     if not isinstance(parsed, dict):
         raise HTTPException(status_code=422, detail="存档格式不对")
+    is_reset = int(parsed.get("total") or 0) == 0 and not parsed.get("counts") and not parsed.get("prizes")
     with db.tx() as conn:
+        old_row = conn.execute(
+            "SELECT data FROM relax_gacha_state WHERE user_id=?",
+            (user["id"],),
+        ).fetchone()
+        to_save = body.data if is_reset else _merge_gacha_state(old_row["data"] if old_row else None, body.data)
+        if not is_reset:
+            to_save = _reconcile_state_with_ledger(to_save, _ledger_summary(conn, user["id"])) or to_save
         conn.execute(
             "INSERT INTO relax_gacha_state(user_id, data, updated_at) VALUES(?,?,?) "
             "ON CONFLICT(user_id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at",
-            (user["id"], body.data, _now_iso()),
+            (user["id"], to_save, _now_iso()),
         )
     return {"ok": True}
 
@@ -501,7 +621,8 @@ def get_my_ledger(user: sqlite3.Row = Depends(current_user)):
             "SELECT * FROM relax_prize_ledger WHERE user_id=? ORDER BY created_at DESC, id LIMIT 100",
             (user["id"],),
         ).fetchall()
-    return {"items": [_ledger_row(r) for r in rows]}
+        summary = _ledger_summary(conn, user["id"])
+    return {"items": [_ledger_row(r) for r in rows], "summary": summary}
 
 
 @router.get("/relax/ledger/all")
