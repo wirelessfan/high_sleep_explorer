@@ -173,7 +173,7 @@ export async function renderMe(view) {
         }),
         el('div', {}, [
           el('div', { style: 'font-size:13.5px;font-weight:800', text: '学习心得体会' }),
-          el('div', { style: 'font-size:11.5px;color:#a3928a;margin-top:3px', text: '数理直觉怎么养 · 带插图 · 可打印' }),
+          el('div', { style: 'font-size:11.5px;color:#a3928a;margin-top:3px', text: '6 篇长文专题 · 原创插图 · 可打印' }),
         ]),
       ]),
       el('div', { style: 'font-size:18px;color:#d9c8b4', text: '›' }),

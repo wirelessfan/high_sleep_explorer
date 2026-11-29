@@ -145,6 +145,22 @@ export async function renderEssay(view, params) {
     const { renderPhoneHarmonyArticle } = await import('./phone-harmony-article.js');
     return renderPhoneHarmonyArticle(view);
   }
+  if (essay && essay.slug === 'why-we-learn') {
+    const { renderWhyWeLearnArticle } = await import('./why-we-learn-article.js');
+    return renderWhyWeLearnArticle(view);
+  }
+  if (essay && essay.slug === 'friend-of-time') {
+    const { renderFriendOfTimeArticle } = await import('./friend-of-time-article.js');
+    return renderFriendOfTimeArticle(view);
+  }
+  if (essay && essay.slug === 'chemistry-beauty') {
+    const { renderChemistryBeautyArticle } = await import('./chemistry-beauty-article.js');
+    return renderChemistryBeautyArticle(view);
+  }
+  if (essay && essay.slug === 'mortals-under-stars') {
+    const { renderMortalsUnderStarsArticle } = await import('./mortals-under-stars-article.js');
+    return renderMortalsUnderStarsArticle(view);
+  }
   const root = el('div', { class: 'stack' });
   root.appendChild(el('div', { class: 'topbar' }, [
     el('button', { class: 'back', text: '‹', onclick: () => navigate(COLUMN.route) }),
