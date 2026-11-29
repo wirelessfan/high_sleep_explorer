@@ -106,15 +106,19 @@ def test_xiaoxiao_voiceover_manifest_and_mp3_files_exist():
                 assert cue["end"] >= cue["start"] >= 0 and cue["text"].strip()
 
 
-def test_pro_scenes_cover_ionic_redox_and_battery():
+def test_pro_scenes_and_yunyang_voice_cover_all_seven_units():
     pro_src = (ROOT / "web/js/chem-pro-scenes.js").read_text(encoding="utf-8")
-    assert "PRO_UNITS = new Set(['ionic', 'redox', 'battery'])" in pro_src
-    assert "drawWaterDipole" in pro_src
-    assert "drawIonicPro" in pro_src and "drawRedoxPro" in pro_src and "drawBatteryPro" in pro_src
+    for fn in (
+        "drawMolePro", "drawIonicPro", "drawRedoxPro",
+        "drawPeriodicPro", "drawEquilibriumPro", "drawOrganicPro", "drawBatteryPro",
+    ):
+        assert fn in pro_src, f"缺少进阶精装渲染函数 {fn}"
 
     manifest = json.loads((ROOT / "assets/audio/chem/manifest.json").read_text(encoding="utf-8"))
     assert "Yunyang" in manifest.get("proVoice", "")
-    for uid in ("ionic", "redox", "battery"):
+    all_uids = [u["id"] for u in _load_chem_units()]
+    assert len(all_uids) == 7
+    for uid in all_uids:
         pro_clips = manifest.get("proUnits", {}).get(uid)
         assert isinstance(pro_clips, list) and len(pro_clips) == 5, f"{uid} 缺少高二深度专业配音"
         for clip in pro_clips:

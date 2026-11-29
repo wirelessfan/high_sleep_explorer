@@ -616,8 +616,8 @@ export async function renderChemistryAnimLab(view) {
   function updateHeroStats() {
     heroStats.replaceChildren(
       el('span', { class: 'ca-pill', text: `📚 已学 ${watched.size} / ${CHEM_UNITS.length} 单元` }),
-      el('span', { class: 'ca-pill pro', text: '✨ 高二深度精装：锂电池 · 离子反应 · 氧化还原' }),
-      el('span', { class: 'ca-pill', text: manifest ? '🎙️ 高二专业播音（Yunyang）已就绪' : '🎙️ 加载配音中…' }),
+      el('span', { class: 'ca-pill pro', text: `✨ 全 ${CHEM_UNITS.length} 单元高二深度精装已就绪` }),
+      el('span', { class: 'ca-pill', text: manifest ? '🎙️ 全馆 Yunyang 专业播音已就绪' : '🎙️ 加载配音中…' }),
     );
   }
 
