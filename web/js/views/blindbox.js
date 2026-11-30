@@ -3,7 +3,8 @@
 import * as api from '../api.js';
 import { el, toast, openSheet, rarityClass } from '../ui.js';
 
-const RARITY_LABEL = { N: 'N', R: 'R', SR: 'SR', SSR: 'SSR' };
+const RARITY_LABEL = { N: 'N', R: 'R', SR: 'SR', SSR: 'SSR', UR: 'UR' };
+const RARITY_ORDER = ['N', 'R', 'SR', 'SSR', 'UR'];
 
 function badge(text, cls = '') {
   return el('span', { class: `chip ${cls}`, style: 'font-size:10px;padding:2px 8px', text });
@@ -51,7 +52,7 @@ export async function renderBlindbox(view) {
       text: `今日 ${data.daily.tickets} 张免费券已到账 · 每天北京时间 0 点更新` }),
     boxImg,
     el('div', { style: 'font-size:12px;color:#6b5b52;margin-top:10px;line-height:1.7',
-      text: `距保底 SR 还需 ${data.pity.sr_left} 次 · 距 SSR 还需 ${data.pity.ssr_left} 次` }),
+      text: `距保底 SR 及以上还需 ${data.pity.sr_left} 次 · 距保底 SSR/UR 还需 ${data.pity.ssr_left} 次` }),
     drawBtn,
     tenBtn,
     el('div', { style: 'font-size:11px;color:#b6a498;margin-top:9px;line-height:1.6',
@@ -80,22 +81,63 @@ export async function renderBlindbox(view) {
     el('span', { class: 'hint', text: '开出过的角色永久留在收藏册里' }),
   ]));
 
+  let activeSeries = 'all';
+  const seriesOptions = [
+    { key: 'all', label: '全部' },
+    { key: 'limited', label: '明星与限量' },
+    { key: 'classic', label: '经典系列' },
+  ];
+  const tabs = el('div', { class: 'bb-tabs' });
   const grid = el('div', { class: 'bb-grid' });
-  data.gallery.forEach((c) => {
-    const card = el('div', { class: `bb-card ${c.unlocked ? '' : 'locked'}`, onclick: () => showCharacter(c) });
-    card.appendChild(el('img', {
-      src: c.image, alt: c.name, loading: 'lazy',
-      style: c.unlocked ? '' : 'filter:grayscale(1) brightness(.72);opacity:.42',
-    }));
-    // SVG 内已自带名字：收藏册格子只补稀有度与副本数，避免重复
-    if (c.unlocked) {
-      card.appendChild(el('div', { class: `bb-rar ${rarityClass(c.rarity)}`, text: RARITY_LABEL[c.rarity] }));
-      if (c.count > 0) card.appendChild(el('div', { class: 'bb-cnt', text: `副本 ×${c.count}` }));
-    } else {
-      card.appendChild(el('div', { class: 'bb-rar', style: 'background:#f1f5f9;color:#94a3b8', text: '未解锁' }));
-    }
-    grid.appendChild(card);
+
+  function renderGrid() {
+    grid.innerHTML = '';
+    const items = data.gallery.filter((c) => {
+      if (activeSeries === 'limited') return c.series === 'limited';
+      if (activeSeries === 'classic') return c.series !== 'limited';
+      return true;
+    });
+    items.forEach((c) => {
+      const card = el('div', {
+        class: `bb-card ${c.unlocked ? rarityClass(c.rarity) : 'locked'}`,
+        onclick: () => showCharacter(c),
+      });
+      card.appendChild(el('img', {
+        src: c.image,
+        alt: c.unlocked ? c.name : (c.edition || '未解锁角色'),
+        loading: 'lazy',
+        style: c.unlocked ? '' : 'filter:grayscale(1) brightness(.72);opacity:.42',
+      }));
+      if (c.unlocked) {
+        card.appendChild(el('div', { class: 'bb-nm', text: c.name }));
+        if (c.edition) card.appendChild(el('div', { class: 'bb-edition', text: c.edition }));
+        card.appendChild(el('div', { class: `bb-rar ${rarityClass(c.rarity)}`, text: RARITY_LABEL[c.rarity] || c.rarity }));
+        if (c.count > 0) card.appendChild(el('div', { class: 'bb-cnt', text: `副本 ×${c.count}` }));
+      } else {
+        card.appendChild(el('div', { class: 'bb-nm', style: 'color:#94a3b8', text: c.edition || '未知款式' }));
+        card.appendChild(el('div', { class: 'bb-rar', style: 'background:#f1f5f9;color:#94a3b8', text: '未解锁' }));
+      }
+      grid.appendChild(card);
+    });
+  }
+
+  seriesOptions.forEach((tab) => {
+    const btn = el('button', {
+      type: 'button',
+      class: `bb-tab${tab.key === activeSeries ? ' active' : ''}`,
+      text: tab.label,
+      onclick: () => {
+        activeSeries = tab.key;
+        tabs.querySelectorAll('.bb-tab').forEach((node, idx) => {
+          node.classList.toggle('active', seriesOptions[idx].key === activeSeries);
+        });
+        renderGrid();
+      },
+    });
+    tabs.appendChild(btn);
   });
+  renderGrid();
+  root.appendChild(tabs);
   root.appendChild(grid);
 
   /* ---- 实物兑换区 ---- */
@@ -112,7 +154,7 @@ export async function renderBlindbox(view) {
     redeemables.forEach((c) => {
       redeemPanel.appendChild(el('div', { class: 'row-between', style: 'padding:8px 0;border-top:1px solid #f6ede0' }, [
         el('div', { class: 'row', style: 'gap:9px;min-width:0' }, [
-          el('img', { src: c.image, alt: c.name, style: 'width:34px;height:41px;border-radius:8px;background:#fdf8f0' }),
+          el('img', { src: c.image, alt: c.name, style: 'width:38px;height:38px;border-radius:8px;object-fit:contain;background:#fdf8f0' }),
           el('div', { style: 'min-width:0' }, [
             el('div', { style: 'font-size:12.5px;font-weight:800', text: `${c.name} ×${c.count}` }),
             el('div', { style: 'font-size:10.5px;color:#a3928a', text: `可兑 ¥${c.value_cny} · 每月每角色 1 次` }),
@@ -130,8 +172,8 @@ export async function renderBlindbox(view) {
     ...[
       `每天首次进入盲盒页自动领 ${data.daily.tickets} 张免费券，跨设备不重复领取；到账的券可保留，未访问的日期不补领。`,
       `开盒消耗盲盒券：单开 ${data.costs.single} 张，十连 ${data.costs.ten} 张。`,
-      `概率：${Object.entries(data.rates).map(([r, v]) => `${r} ${v}%`).join(' · ')}。`,
-      '重复角色按稀有度返还盲盒券；SR 与 SSR 可换实物。',
+      `概率：${RARITY_ORDER.filter((r) => data.rates[r] !== undefined).map((r) => `${r} ${data.rates[r]}%`).join(' · ')}。`,
+      'SR / SSR / UR 均可换实物，重复角色返还盲盒券（SR +1 / SSR +2 / UR +3）。',
       `积分兑换：${data.exchange.points} 积分 = 1 张盲盒券，每天最多兑换 ${data.exchange.daily_limit} 张。`,
     ].map((t) => el('div', { style: 'font-size:11.5px;color:#6b5b52;line-height:1.8', text: `· ${t}` })),
   ]));
@@ -225,6 +267,7 @@ function showDrawResult(res, onClose) {
     item.appendChild(el('img', { src: r.image, alt: r.name }));
     if (r.is_new) item.appendChild(el('div', { class: 'new-tag', text: 'NEW' }));
     item.appendChild(el('div', { class: 'bb-nm', text: r.name }));
+    if (r.edition) item.appendChild(el('div', { class: 'bb-edition', text: r.edition }));
     item.appendChild(el('div', { class: 'bb-rar ' + rarityClass(r.rarity), text: r.rarity }));
     grid.appendChild(item);
   });
@@ -252,18 +295,26 @@ function showDrawResult(res, onClose) {
 
 function showCharacter(c) {
   if (!c.unlocked) {
+    const hintTag = [
+      c.edition || (c.series === 'limited' ? '明星与限量' : '经典系列'),
+      RARITY_LABEL[c.rarity] || c.rarity,
+    ].filter(Boolean).join(' · ');
     openSheet(el('div', { style: 'text-align:center;padding:10px 0' }, [
-      el('img', { src: c.image, style: 'width:110px;filter:grayscale(1) brightness(.7);opacity:.4;margin:0 auto;display:block' }),
+      el('img', { src: c.image, style: 'width:120px;height:120px;object-fit:contain;border-radius:12px;filter:grayscale(1) brightness(.7);opacity:.4;margin:0 auto;display:block' }),
+      el('div', { class: 'row', style: 'justify-content:center;gap:6px;margin-top:10px' }, [
+        el('span', { class: 'chip', text: hintTag }),
+      ]),
       el('div', { style: 'font-size:13px;font-weight:800;margin-top:10px', text: '还未解锁' }),
       el('div', { style: 'font-size:12px;color:#a3928a;margin-top:5px;line-height:1.7', text: '开盲盒有机会遇到它。' }),
     ]), { title: '？？？' });
     return;
   }
   openSheet(el('div', { style: 'text-align:center' }, [
-    el('img', { src: c.image, style: 'width:140px;margin:0 auto;display:block' }),
-    el('div', { class: 'row', style: 'justify-content:center;gap:6px;margin-top:10px' }, [
+    el('img', { src: c.image, style: 'width:150px;height:150px;object-fit:contain;border-radius:14px;margin:0 auto;display:block' }),
+    el('div', { class: 'row', style: 'justify-content:center;flex-wrap:wrap;gap:6px;margin-top:10px' }, [
       el('span', { class: `chip ${rarityClass(c.rarity)}`, text: c.rarity }),
-      el('span', { class: 'chip', text: c.accessory }),
+      c.edition ? el('span', { class: 'chip', text: c.edition }) : null,
+      c.accessory ? el('span', { class: 'chip', text: c.accessory }) : null,
       el('span', { class: 'chip', text: `副本 ×${c.count}` }),
     ]),
     el('div', { style: 'font-size:13px;font-weight:800;margin-top:11px', text: c.en || '' }),

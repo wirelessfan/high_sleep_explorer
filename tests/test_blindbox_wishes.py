@@ -104,16 +104,17 @@ def test_blindbox_content_and_initial_state(client, clean):
     d = r.json()
 
     chars = content_loader.blindbox_characters()["characters"]
-    assert d["total"] == len(chars) == 8
+    assert d["total"] == len(chars) == 16
     assert d["tickets"] == 3, "匿名新用户默认 3 张体验券"
     assert d["unlocked"] == 0
     assert d["costs"]["single"] == 1 and d["costs"]["ten"] == 9
-    assert set(d["rates"]) == {"N", "R", "SR", "SSR"}
+    assert set(d["rates"]) == {"N", "R", "SR", "SSR", "UR"}
+    assert sum(d["rates"].values()) == pytest.approx(100)
 
     by_rarity = {}
     for c in chars:
         by_rarity[c["rarity"]] = by_rarity.get(c["rarity"], 0) + 1
-    assert by_rarity == {"N": 2, "R": 2, "SR": 2, "SSR": 2}
+    assert by_rarity == {"N": 2, "R": 4, "SR": 4, "SSR": 4, "UR": 2}
 
 
 def test_blindbox_gallery_has_image_paths(client, auth):
@@ -150,7 +151,8 @@ def test_draw_consumes_one_ticket(client, auth):
     assert len(d["results"]) == 1
     item = d["results"][0]
     assert item["character_id"] and item["name"]
-    assert item["rarity"] in ("N", "R", "SR", "SSR")
+    assert item["rarity"] in ("N", "R", "SR", "SSR", "UR")
+    assert item["series"] in ("classic", "limited")
     assert item["image"].startswith("/assets/blindbox/")
 
 
@@ -209,18 +211,21 @@ def test_draw_invalid_count(client, auth):
 # ---------- 保底与重复补偿 ----------
 
 def test_pity_ssr_forces_ssr(auth, client):
-    """把保底计数推到 pity_ssr-1，下一次必出 SSR。"""
+    """把保底计数推到 pity_ssr-1，下一次必出 SSR 或 UR 并同时重置两项保底。"""
     from app.services import blindbox
     cfg = content_loader.rewards()["blindbox"]
     with db.tx() as conn:
         user = conn.execute("SELECT * FROM users LIMIT 1").fetchone()
-        conn.execute("UPDATE users SET bb_pity_ssr=?, bb_pity_sr=0, blindbox_tickets=10 WHERE id=?",
+        conn.execute("UPDATE users SET bb_pity_ssr=?, bb_pity_sr=5, blindbox_tickets=10 WHERE id=?",
                      (cfg["pity_ssr"] - 1, user["id"]))
         fresh = conn.execute("SELECT * FROM users WHERE id=?", (user["id"],)).fetchone()
         res = blindbox.draw(conn, fresh, 1, "pity-test")
+        after = conn.execute("SELECT bb_pity_sr, bb_pity_ssr FROM users WHERE id=?", (user["id"],)).fetchone()
     assert res["replayed"] is False
-    assert res["results"][0]["rarity"] == "SSR"
-    assert res["pity_ssr"] == 0, "SSR 后保底清零"
+    assert res["results"][0]["rarity"] in ("SSR", "UR")
+    assert res["pity_ssr"] == 0, "SSR/UR 后 pity_ssr 清零"
+    assert res["pity_sr"] == 0, "SSR/UR 后 pity_sr 清零"
+    assert (after["bb_pity_sr"], after["bb_pity_ssr"]) == (0, 0)
 
 
 def test_duplicate_returns_tickets(client, auth, monkeypatch):
@@ -482,15 +487,88 @@ def test_v7_to_v8_migration(tmp_path, monkeypatch):
 
 
 def test_svg_assets_exist(client):
-    """盲盒 SVG 必须真实存在且可访问（前端直接引用，缺一个就是破图）。"""
+    """盲盒资产必须真实存在且可访问（前端直接引用，缺一个就是破图）。"""
     chars = content_loader.blindbox_characters()["characters"]
-    assert len(chars) == 8
+    assert len(chars) == 16
     for ch in chars:
         assert ".png" in ch["image"]
     r = client.get(f"/assets/blindbox/{chars[0]['image']}")
     assert r.status_code == 200
     assert "png" in r.headers.get("content-type", "")
     assert client.get("/assets/blindbox/box.svg").status_code == 200
+
+
+def test_classic_eight_and_limited_eight_characters(client, clean):
+    """老 8 款经典角色全部保留，新增 8 款明星/联名/限量角色属性与图片齐全。"""
+    data = content_loader.blindbox_characters()
+    assert data["version"] == 3
+    chars = data["characters"]
+    by_id = {c["id"]: c for c in chars}
+
+    classic_ids = [
+        "labubu-classic", "labubu-mint", "labubu-peach", "labubu-sky",
+        "labubu-lemon", "labubu-lilac", "labubu-rose", "labubu-aurora",
+    ]
+    limited_ids = [
+        "labubu-macaron-soymilk", "labubu-coca-cola", "labubu-pronounce", "labubu-mokoko",
+        "labubu-chestnut-cocoa", "labubu-vans", "labubu-zimomo-angel", "labubu-mint-auction",
+    ]
+    assert set(by_id) == set(classic_ids + limited_ids)
+    for cid in classic_ids:
+        assert by_id[cid]["series"] == "classic"
+        assert by_id[cid]["edition"]
+    for cid in limited_ids:
+        ch = by_id[cid]
+        assert ch["series"] == "limited"
+        assert ch["edition"]
+        r = client.get(f"/assets/blindbox/{ch['image']}")
+        assert r.status_code == 200 and len(r.content) > 10000
+
+    gal = client.get("/api/v1/blindbox", headers=clean).json()["gallery"]
+    assert len(gal) == 16
+    assert all(g["series"] in ("classic", "limited") and g["edition"] for g in gal)
+
+
+def test_ur_duplicate_tickets_and_redeem_value(client, clean, monkeypatch):
+    """UR 重复抽中返还 3 张盲盒券，UR 实物兑换面值为 180 元。"""
+    from app import auth as _auth
+    from app.services import blindbox
+
+    with db.tx() as conn:
+        uid = conn.execute(
+            "SELECT id FROM users WHERE token_hash=?",
+            (_auth.hash_token(clean["Authorization"][7:]),),
+        ).fetchone()["id"]
+        for ch_id in ("labubu-zimomo-angel", "labubu-mint-auction"):
+            conn.execute(
+                "INSERT INTO blindbox_owned(user_id, character_id, count, first_at) VALUES (?,?,1,?)",
+                (uid, ch_id, "2026-01-01T00:00:00"),
+            )
+        conn.execute("UPDATE users SET blindbox_tickets=5, bb_pity_sr=4, bb_pity_ssr=10 WHERE id=?", (uid,))
+
+    monkeypatch.setattr(blindbox, "_roll_rarity", lambda *args: "UR")
+    draw_res = client.post(
+        "/api/v1/blindbox/draw",
+        json={"count": 1, "idempotency_key": "ur-dup"},
+        headers=clean,
+    )
+    assert draw_res.status_code == 200, draw_res.text
+    d = draw_res.json()
+    assert d["results"][0]["rarity"] == "UR"
+    assert d["results"][0]["tickets_back"] == 3
+    assert d["tickets_back"] == 3
+    assert d["tickets_left"] == 7  # 5 - 1 + 3
+    assert d["pity"]["pity_sr"] == 0 and d["pity"]["pity_ssr"] == 0
+
+    redeem_res = client.post(
+        "/api/v1/blindbox/redeem",
+        json={"character_id": "labubu-mint-auction"},
+        headers=clean,
+    )
+    assert redeem_res.status_code == 200, redeem_res.text
+    rd = redeem_res.json()
+    assert rd["rarity"] == "UR"
+    assert rd["value_cny"] == 180
 
 
 def test_blindbox_assets_from_mit_source(client):

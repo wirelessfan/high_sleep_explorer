@@ -23,10 +23,10 @@ from app.services import events
 CHINA_TZ = timezone(timedelta(hours=8))
 DAILY_TICKETS = 3
 
-RARITY_ORDER = ["N", "R", "SR", "SSR"]
+RARITY_ORDER = ["N", "R", "SR", "SSR", "UR"]
 
 # 图片版本戳：换图后改这个值，浏览器会重新拉取（避免旧图缓存）
-ASSET_VERSION = "2"
+ASSET_VERSION = "3"
 
 
 def _image_url(filename: str) -> str:
@@ -54,17 +54,31 @@ def _pools() -> dict[str, list[dict]]:
 
 def _roll_rarity(pity_sr: int, pity_ssr: int) -> str:
     cfg = _cfg()
+    rates = cfg["rarity"]
     if pity_ssr + 1 >= cfg["pity_ssr"]:
-        return "SSR"
+        ur_w = float(rates.get("UR", 0))
+        ssr_w = float(rates.get("SSR", 0))
+        if ur_w <= 0:
+            return "SSR"
+        total_top = ur_w + ssr_w
+        if total_top <= 0:
+            return "SSR"
+        return "UR" if random.uniform(0, total_top) < ur_w else "SSR"
     if pity_sr + 1 >= cfg["pity_sr"]:
-        r = random.random()
-        ssr_share = cfg["rarity"]["SSR"] / (cfg["rarity"]["SSR"] + cfg["rarity"]["SR"])
-        return "SSR" if r < ssr_share else "SR"
-    total = sum(cfg["rarity"].values())
+        high_rarities = ("UR", "SSR", "SR")
+        total_high = sum(float(rates.get(r, 0)) for r in high_rarities)
+        roll = random.uniform(0, total_high)
+        acc = 0.0
+        for rarity in high_rarities:
+            acc += float(rates.get(rarity, 0))
+            if roll <= acc:
+                return rarity
+        return "SR"
+    total = sum(float(rates.get(r, 0)) for r in ("UR", "SSR", "SR", "R", "N"))
     roll = random.uniform(0, total)
     acc = 0.0
-    for rarity in ("SSR", "SR", "R", "N"):
-        acc += cfg["rarity"][rarity]
+    for rarity in ("UR", "SSR", "SR", "R", "N"):
+        acc += float(rates.get(rarity, 0))
         if roll <= acc:
             return rarity
     return "N"
@@ -134,7 +148,7 @@ def draw(conn: sqlite3.Connection, user: sqlite3.Row, count: int,
 
     for _ in range(count):
         rarity = _roll_rarity(pity_sr, pity_ssr)
-        if rarity == "SSR":
+        if rarity in ("SSR", "UR"):
             pity_sr, pity_ssr = 0, 0
         elif rarity == "SR":
             pity_sr, pity_ssr = 0, pity_ssr + 1
@@ -174,6 +188,8 @@ def draw(conn: sqlite3.Connection, user: sqlite3.Row, count: int,
             "name": ch["name"],
             "en": ch.get("en", ""),
             "rarity": rarity,
+            "series": ch.get("series", "classic"),
+            "edition": ch.get("edition", ""),
             "color": ch.get("color", ""),
             "accessory": ch.get("accessory", ""),
             "image": _image_url(ch["image"]),
@@ -334,6 +350,8 @@ def gallery(conn: sqlite3.Connection, user_id: str) -> list[dict]:
             "name": ch["name"],
             "en": ch.get("en", ""),
             "rarity": ch["rarity"],
+            "series": ch.get("series", "classic"),
+            "edition": ch.get("edition", ""),
             "color": ch.get("color", ""),
             "accessory": ch.get("accessory", ""),
             "image": _image_url(ch["image"]),

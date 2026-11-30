@@ -164,15 +164,17 @@
     "ten_cost": 9,
     "rarity": {
       "N": 50,
-      "R": 30,
-      "SR": 15,
-      "SSR": 5
+      "R": 28,
+      "SR": 14,
+      "SSR": 6.5,
+      "UR": 1.5
     },
     "duplicate_tickets": {
       "N": 0,
       "R": 0,
       "SR": 1,
-      "SSR": 2
+      "SSR": 2,
+      "UR": 3
     },
     "pity_sr": 10,
     "pity_ssr": 40,
@@ -180,7 +182,8 @@
       "N": 5,
       "R": 10,
       "SR": 30,
-      "SSR": 100
+      "SSR": 100,
+      "UR": 180
     },
     "redeem_per_month": 1,
     "exchange_points": 100,
