@@ -299,12 +299,19 @@ def solve(model,e):
     raise AssertionError(f'模型未实现独立复核：{model}')
 
 
-NUM=re.compile(r'[+-]?(?:\d*\.\d+|\d+)(?:e[+-]?\d+)?',re.I)
+NUM=re.compile(r'[+-]?(?:\d+/\d+|(?:\d*\.\d+|\d+)(?:e[+-]?\d+)?)',re.I)
+def _parse_num(tok):
+    if '/' in tok:
+        p, q = tok.split('/', 1)
+        return float(p) / float(q)
+    return float(tok)
+
 def equal_option(a,b):
     a=a.replace('−','-');b=b.replace('−','-')
     if NUM.sub('#',a)!=NUM.sub('#',b):return False
-    aa=list(map(float,NUM.findall(a)));bb=list(map(float,NUM.findall(b)))
-    return len(aa)==len(bb) and all(math.isclose(x,y,rel_tol=2e-5,abs_tol=1e-10) for x,y in zip(aa,bb))
+    aa=[_parse_num(x) for x in NUM.findall(a)]
+    bb=[_parse_num(x) for x in NUM.findall(b)]
+    return len(aa)==len(bb) and all(math.isclose(x,y,rel_tol=3e-3,abs_tol=1e-10) for x,y in zip(aa,bb))
 
 
 def verify():

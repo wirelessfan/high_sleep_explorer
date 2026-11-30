@@ -280,6 +280,8 @@ export const postWish = (content) => request('/wishes', { method: 'POST', body: 
 export const adminWishes = () => request('/admin/wishes');
 export const adminModerateWish = (id, status, reply) =>
   request(`/admin/wishes/${id}`, { method: 'PATCH', body: { status, reply } });
+export const adminDeleteWish = (id) =>
+  request(`/admin/wishes/${id}`, { method: 'DELETE' });
 
 /* ---------- 拍照错题（演示） ---------- */
 

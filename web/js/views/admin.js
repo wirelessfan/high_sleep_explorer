@@ -441,6 +441,25 @@ async function renderAdmin(view) {
                 btn.disabled = false; btn.textContent = '保存';
               },
             }),
+            el('button', {
+              class: 'btn ghost sm',
+              style: 'color:#b91c1c;border-color:#fecaca',
+              text: '删除',
+              onclick: async (e) => {
+                if (!window.confirm(`确认删除这条心愿？\n「${w.content.slice(0, 40)}」`)) return;
+                const btn = e.currentTarget;
+                const rowNode = btn.closest('div[style*="border-top"]');
+                btn.disabled = true; btn.textContent = '…';
+                try {
+                  await api.adminDeleteWish(w.id);
+                  toast('已删除');
+                  rowNode?.remove();
+                } catch (err) {
+                  toast(err.message || '删除失败');
+                  btn.disabled = false; btn.textContent = '删除';
+                }
+              },
+            }),
           ]),
         ]));
       });

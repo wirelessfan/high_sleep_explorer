@@ -2,13 +2,45 @@
 
 build_challenge_bank.py 使用这些模型生成固定变式，答案与验证参数只留在离线报告。
 """
-from math import sqrt, log, exp
+from fractions import Fraction
+from math import floor, log10, sqrt, log, exp
 
 
 def f(x):
     if isinstance(x, str):
         return x
+    if x == 0:
+        return "0"
+    ax = abs(x)
+    if ax >= 1e-9 and abs(x - round(x)) < 1e-11:
+        return str(int(round(x)))
+    # 除不尽的常见有理小数优先用最简分数表示，避免出现 0.666667 / 0.333333 等长循环小数
+    if 1e-4 <= ax <= 1e5:
+        fr = Fraction(x).limit_denominator(125)
+        if fr.denominator > 1 and abs(x - float(fr)) < 1e-11:
+            d = fr.denominator
+            while d % 2 == 0:
+                d //= 2
+            while d % 5 == 0:
+                d //= 5
+            is_short_term = (d == 1 and abs(x - round(x, 4)) < 1e-11)
+            if not is_short_term:
+                return f"{fr.numerator}/{fr.denominator}"
     return f"{x:.6g}"
+
+
+def f3(x):
+    """严格保留三位有效数字（含末尾补零，如 1.80、0.710）。"""
+    if isinstance(x, str):
+        return x
+    if x == 0:
+        return "0.00"
+    exp_v = floor(log10(abs(x)))
+    dec = 2 - exp_v
+    val = round(x, dec)
+    if dec > 0:
+        return f"{val:.{dec}f}"
+    return f"{val:.6g}"
 
 
 def pack(*values):
@@ -28,11 +60,12 @@ def kinematics(i, n):
     if i == 0:
         v=12+2*n; a=2; d=v*v/4+10+2*n; reaction=.5
         gap=d-v*reaction-v*v/(2*a)
+        acrit=v*v/(2*(d-v*reaction))
         return q('braking-clearance','反应距离与制动临界',
-          f'汽车以 {v} m/s 匀速行驶，发现前方 {f(d)} m 处的静止障碍。反应时间为 0.50 s，随后以 2 m/s² 匀减速至停，不计车长。司机不改变反应时间，为避免碰撞所需的制动加速度大小至少为多少？若仍按原方案制动，车头距障碍的最终间距为多少？（依次作答，保留三位有效数字。）',
-          pack(f'{f(v*v/(2*(d-v*reaction)))} m/s²',f'{f(gap)} m'),
-          [pack('2 m/s²',f'{f(d-v*v/4)} m'),pack(f'{f(v*v/(2*d))} m/s²',f'{f(gap)} m'),pack(f'{f(v*v/(d-v*reaction))} m/s²',f'{f(-gap)} m')],
-          f'反应阶段走 {f(v*reaction)} m，可供制动的距离为 {f(d-v*reaction)} m。临界条件 v²=2a临(d−vτ)，故 a临={f(v*v/(2*(d-v*reaction)))} m/s²。原方案间距 d−vτ−v²/4={f(gap)} m。不能把反应距离算入制动距离。',
+          f'汽车以 {v} m/s 匀速行驶，发现前方 {f(d)} m 处的静止障碍。反应时间为 0.50 s，随后以 2 m/s² 匀减速至停，不计车长。司机不改变反应时间，为避免碰撞所需的制动加速度大小至少为多少？若仍按原方案制动，车头距障碍的最终间距为多少？（依次作答，临界加速度保留三位有效数字。）',
+          pack(f'{f3(acrit)} m/s²',f'{f(gap)} m'),
+          [pack('2.00 m/s²',f'{f(d-v*v/4)} m'),pack(f'{f3(v*v/(2*d))} m/s²',f'{f(gap)} m'),pack(f'{f3(v*v/(d-v*reaction))} m/s²',f'{f(-gap)} m')],
+          f'反应阶段走 {f(v*reaction)} m，可供制动的距离为 {f(d-v*reaction)} m。临界条件 v²=2a临(d−vτ)，故 a临={f3(acrit)} m/s²。原方案间距 d−vτ−v²/4={f(gap)} m。不能把反应距离算入制动距离。',
           ['拆分反应与制动','从不等式反求临界加速度','比较实际与临界方案'],evidence={'v':v,'d':d,'tau':reaction,'a':a})
     if i == 1:
         u=6+n; a=2; t=3+n/2; d=u*t-a*t*t/2
@@ -235,7 +268,7 @@ def electric(i,n):
     if i==0:
         U=100+20*n; d=.02; L=.04; V=1e6; y=U*L*L/(4*V*d); D=.06; screen=y+U*L*D/(2*V*d)
         return q('electric-deflection','加速偏转与屏幕位移',
-          f'带正电粒子从静止经 {f(V)} V 电压加速后，沿中线水平进入平行板，板长0.04 m、板距0.02 m、板间电压 {U} V；离板后再水平前进0.06 m到荧光屏。不计重力和边缘场。求粒子离板偏移量与屏上偏移量的大小，保留三位有效数字。',
+          f'带正电粒子从静止经 {f(V)} V 电压加速后，沿中线水平进入平行板，板长0.04 m、板距0.02 m、板间电压 {U} V；离板后再水平前进0.06 m到荧光屏。不计重力和边缘场。求粒子离板偏移量与屏上偏移量的大小。',
           pack(f'{f(y)} m',f'{f(screen)} m'),
           [pack(f'{f(2*y)} m',f'{f(2*screen)} m'),pack(f'{f(y)} m',f'{f(y)} m'),pack(f'{f(y)} m',f'{f(screen-y)} m')],
           f'先由 qV=½mv₀²，偏转区 ay=qU/(md)、t=L/v₀。离板 y=½ayt²=UL²/(4Vd)={f(y)} m；出板斜率 vy/v₀=UL/(2Vd)，漂移再增 UL D/(2Vd)，屏偏移={f(screen)} m。最大偏移在离板时仍小于半板距，未撞板。',
@@ -391,11 +424,13 @@ def equilibrium(i,n):
           ['由转化率建立K','区分恒压稀释与恒容','计算反应商而非套压强口号'],7,evidence={'c':c})
     if i==3:
         K=4+n; c=1; x=sqrt(K)/(1+sqrt(K)); krev=1/sqrt(K)
+        is_exact_sq = int(round(sqrt(K)))**2 == K
+        fx = f if is_exact_sq else f3
         return q('eq-rewrite','方程式变换与平衡组成',
-          f'某温度下A(g)+B(g)⇌C(g)+D(g)的K={K}。1 L中初放A、B各1 mol，C、D为零。求平衡C的物质的量，以及反应½C+½D⇌½A+½B的平衡常数（数值近似至三位有效数字）。',
-          pack(f'{f(x)} mol',f'{f(krev)}'),
-          [pack(f'{f(K/(1+K))} mol',f'{f(1/K)}'),pack(f'{f(x)} mol',f'{f(1/K)}'),pack(f'{f(x/2)} mol',f'{f(sqrt(K))}')],
-          f'设生成x mol，x²/(1−x)²=K，取0<x<1得x=√K/(1+√K)={f(x)} mol。目标式先逆转再所有系数乘1/2，K′=K^(−1/2)={f(krev)}，不能把K直接除以2。',
+          f'某温度下A(g)+B(g)⇌C(g)+D(g)的K={K}。1 L中初放A、B各1 mol，C、D为零。求平衡C的物质的量，以及反应½C+½D⇌½A+½B的平衡常数（能用分数表示的用分数，除不尽的无理数保留三位有效数字）。',
+          pack(f'{fx(x)} mol',f'{fx(krev)}'),
+          [pack(f'{f(K/(1+K))} mol',f'{f(1/K)}'),pack(f'{fx(x)} mol',f'{f(1/K)}'),pack(f'{fx(x/2)} mol',f'{fx(sqrt(K))}')],
+          f'设生成x mol，x²/(1−x)²=K，取0<x<1得x=√K/(1+√K)={fx(x)} mol。目标式先逆转再所有系数乘1/2，K′=K^(−1/2)={fx(krev)}，不能把K直接除以2。',
           ['按化学计量列平衡式','筛选物料范围内的根','同时处理逆转与系数缩放'],evidence={'K':K})
     if i==4:
         p=90+15*n; alpha=.5; Kp=4*p/3

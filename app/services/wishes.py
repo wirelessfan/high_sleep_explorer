@@ -59,9 +59,10 @@ def submit(conn: sqlite3.Connection, user: sqlite3.Row, content: str) -> dict:
         raise ValueError("这条意见你已经提过了")
 
     wish_id = "w_" + uuid.uuid4().hex[:12]
+    created_at = _now()
     conn.execute(
         "INSERT INTO wishes(id, user_id, content, status, created_at) VALUES (?,?,?,?,?)",
-        (wish_id, user["id"], text, "open", _now()),
+        (wish_id, user["id"], text, "open", created_at),
     )
 
     bonus = int(cfg.get("ticket_reward", 1))
@@ -77,7 +78,7 @@ def submit(conn: sqlite3.Connection, user: sqlite3.Row, content: str) -> dict:
         "bonus": bonus,
         "left_today": left,
         "per_day": per_day,
-        "created_at": _now(),
+        "created_at": created_at,
     }
 
 
@@ -125,17 +126,30 @@ def wall(conn: sqlite3.Connection, user_id: str, limit: int = 100) -> dict:
 
 def moderate(conn: sqlite3.Connection, wish_id: str, status: str,
              reply: str | None) -> dict:
-    """管理员：改状态 / 写回复。状态只会停在提交时的 open；过渡到 planned/done。"""
+    """管理员：改状态 / 写回复。reply 为 None 时保留已有回复，不意外清空。"""
     if status not in ("open", "planned", "done"):
         raise ValueError("状态只能是 open / planned / done")
-    row = conn.execute("SELECT id FROM wishes WHERE id=?", (wish_id,)).fetchone()
+    row = conn.execute(
+        "SELECT id, reply, reply_at FROM wishes WHERE id=?", (wish_id,)
+    ).fetchone()
     if not row:
         raise ValueError("意见不存在")
 
-    text = _norm(reply or "")[:300] or None
+    if reply is None:
+        text = row["reply"]
+        reply_at = row["reply_at"]
+    else:
+        text = _norm(reply)[:300] or None
+        if not text:
+            reply_at = None
+        elif text == row["reply"] and row["reply_at"]:
+            reply_at = row["reply_at"]
+        else:
+            reply_at = _now()
+
     conn.execute(
         "UPDATE wishes SET status=?, reply=?, reply_at=? WHERE id=?",
-        (status, text, _now() if text else None, wish_id),
+        (status, text, reply_at, wish_id),
     )
     r = conn.execute(
         "SELECT id, content, status, reply, reply_at, created_at FROM wishes WHERE id=?",
@@ -145,6 +159,14 @@ def moderate(conn: sqlite3.Connection, wish_id: str, status: str,
         "id": r["id"], "content": r["content"], "status": r["status"],
         "reply": r["reply"], "reply_at": r["reply_at"], "created_at": r["created_at"],
     }
+
+
+def delete_wish(conn: sqlite3.Connection, wish_id: str) -> dict:
+    """管理员删除测试/无效心愿，并释放当天计数配额（与按 wishes 表计数契约一致）。"""
+    cur = conn.execute("DELETE FROM wishes WHERE id=?", (wish_id,))
+    if cur.rowcount == 0:
+        raise ValueError("意见不存在")
+    return {"ok": True, "id": wish_id}
 
 
 def admin_list(conn: sqlite3.Connection, limit: int = 200) -> list[dict]:

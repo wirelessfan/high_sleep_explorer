@@ -567,6 +567,35 @@ def test_non_admin_cannot_patch_wish(client):
     assert r.status_code == 403
 
 
+def test_admin_wish_status_only_preserves_reply_and_delete(client):
+    """只改状态不传 reply 时不得抹掉已有回复；管理员可删除测试心愿并释放当日配额。"""
+    _make_account("dad", "123456", "爸爸", role="admin")
+    dad = _login(client, "dad")
+    kid = {"Authorization": f"Bearer {client.post('/api/v1/session').json()['token']}"}
+
+    wid = client.post("/api/v1/wishes", headers=kid,
+                      json={"content": "希望化学题尽量用分数表示除不尽小数"}).json()["id"]
+
+    r1 = client.patch(f"/api/v1/admin/wishes/{wid}", headers=dad,
+                      json={"status": "planned", "reply": "收到，正在改题库"}).json()
+    assert r1["reply"] == "收到，正在改题库"
+    assert r1["reply_at"]
+
+    # 只传 status='done'（不传 reply），原回复应完整保留
+    r2 = client.patch(f"/api/v1/admin/wishes/{wid}", headers=dad,
+                      json={"status": "done"}).json()
+    assert r2["status"] == "done"
+    assert r2["reply"] == "收到，正在改题库"
+    assert r2["reply_at"] == r1["reply_at"]
+
+    # 非管理员不能删除；管理员删除后心愿消失且当日配额恢复
+    assert client.delete(f"/api/v1/admin/wishes/{wid}", headers=kid).status_code == 403
+    assert client.delete(f"/api/v1/admin/wishes/{wid}", headers=dad).status_code == 200
+    wall = client.get("/api/v1/wishes", headers=kid).json()
+    assert all(w["id"] != wid for w in wall["items"])
+    assert wall["mine_today"] == 0 and wall["left_today"] == 3
+
+
 def test_character_id_migration_is_idempotent(tmp_path, monkeypatch):
     """旧 bubu-* 图鉴记录迁移到 labubu-*，且重复迁移安全。"""
     dbfile = tmp_path / "mig.db"

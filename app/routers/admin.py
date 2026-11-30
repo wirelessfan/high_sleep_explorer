@@ -26,7 +26,7 @@ class AiConfigIn(BaseModel):
 
 class WishModerateIn(BaseModel):
     status: str = Field(min_length=1, max_length=16)
-    reply: str = Field(default="", max_length=600)
+    reply: str | None = Field(default=None, max_length=600)
 
 
 class AiTestIn(BaseModel):
@@ -212,3 +212,13 @@ def moderate_wish(wish_id: str, body: WishModerateIn,
             return wishes.moderate(conn, wish_id, body.status, body.reply)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc))
+
+
+@router.delete("/wishes/{wish_id}")
+def delete_wish(wish_id: str, user: sqlite3.Row = Depends(require_admin)):
+    """管理员：删除无效/测试心愿。"""
+    with db.tx() as conn:
+        try:
+            return wishes.delete_wish(conn, wish_id)
+        except ValueError as exc:
+            raise HTTPException(status_code=404, detail=str(exc))

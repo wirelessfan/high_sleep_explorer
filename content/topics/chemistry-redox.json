@@ -106,13 +106,13 @@
               "id": "aq2",
               "skill": "混合金属硝酸耗量",
               "options": [
-                "0.0666667 mol；0.266667 mol",
-                "0.2 mol；0.266667 mol",
-                "0.0666667 mol；0.2 mol",
-                "0.0666667 mol；0.0666667 mol"
+                "1/15 mol；4/15 mol",
+                "0.2 mol；4/15 mol",
+                "1/15 mol；0.2 mol",
+                "1/15 mol；1/15 mol"
               ],
               "answer": 0,
-              "explain": "金属放电子3nFe+2nCu=0.2 mol，每mol NO由N(+5)得3e，故nNO=0.0666667。成盐NO₃⁻需3nFe+2nCu=0.2 mol，再加被还原硝酸0.0666667 mol，总耗酸0.266667 mol。",
+              "explain": "金属放电子3nFe+2nCu=0.2 mol，每mol NO由N(+5)得3e，故nNO=1/15。成盐NO₃⁻需3nFe+2nCu=0.2 mol，再加被还原硝酸1/15 mol，总耗酸4/15 mol。",
               "revision": "challenge-2026-11-13",
               "source_id": "redox",
               "stem": "Fe 0.05 mol与Cu 0.025 mol完全溶于足量稀硝酸，铁全部为Fe³⁺，唯一还原气体为NO。求NO产量及HNO₃理论消耗量（包括作为氧化剂和成盐部分），不计溶解气体。"
@@ -557,13 +557,13 @@
                   "id": "el2q2",
                   "skill": "混合金属硝酸耗量",
                   "options": [
-                    "0.0933333 mol；0.373333 mol",
-                    "0.0933333 mol；0.0933333 mol",
-                    "0.28 mol；0.373333 mol",
-                    "0.0933333 mol；0.28 mol"
+                    "7/75 mol；28/75 mol",
+                    "7/75 mol；7/75 mol",
+                    "0.28 mol；28/75 mol",
+                    "7/75 mol；0.28 mol"
                   ],
                   "answer": 0,
-                  "explain": "金属放电子3nFe+2nCu=0.28 mol，每mol NO由N(+5)得3e，故nNO=0.0933333。成盐NO₃⁻需3nFe+2nCu=0.28 mol，再加被还原硝酸0.0933333 mol，总耗酸0.373333 mol。",
+                  "explain": "金属放电子3nFe+2nCu=0.28 mol，每mol NO由N(+5)得3e，故nNO=7/75。成盐NO₃⁻需3nFe+2nCu=0.28 mol，再加被还原硝酸7/75 mol，总耗酸28/75 mol。",
                   "revision": "challenge-2026-11-13",
                   "source_id": "redox",
                   "stem": "Fe 0.07 mol与Cu 0.035 mol完全溶于足量稀硝酸，铁全部为Fe³⁺，唯一还原气体为NO。求NO产量及HNO₃理论消耗量（包括作为氧化剂和成盐部分），不计溶解气体。"
@@ -998,13 +998,13 @@
                 {
                   "skill": "混合金属硝酸耗量",
                   "options": [
-                    "0.32 mol；0.426667 mol",
-                    "0.106667 mol；0.32 mol",
-                    "0.106667 mol；0.426667 mol",
-                    "0.106667 mol；0.106667 mol"
+                    "0.32 mol；32/75 mol",
+                    "8/75 mol；0.32 mol",
+                    "8/75 mol；32/75 mol",
+                    "8/75 mol；8/75 mol"
                   ],
                   "answer": 2,
-                  "explain": "金属放电子3nFe+2nCu=0.32 mol，每mol NO由N(+5)得3e，故nNO=0.106667。成盐NO₃⁻需3nFe+2nCu=0.32 mol，再加被还原硝酸0.106667 mol，总耗酸0.426667 mol。",
+                  "explain": "金属放电子3nFe+2nCu=0.32 mol，每mol NO由N(+5)得3e，故nNO=8/75。成盐NO₃⁻需3nFe+2nCu=0.32 mol，再加被还原硝酸8/75 mol，总耗酸32/75 mol。",
                   "revision": "challenge-2026-11-13",
                   "source_id": "redox",
                   "ask": "Fe 0.08 mol与Cu 0.04 mol完全溶于足量稀硝酸，铁全部为Fe³⁺，唯一还原气体为NO。求NO产量及HNO₃理论消耗量（包括作为氧化剂和成盐部分），不计溶解气体。"

@@ -240,87 +240,163 @@ export async function renderWrongbook(view) {
 
   const summary = data.summary;
   const dupTotal = data.duplicate_count || 0;
+  const filterHead = el('span', { class: 'hint', text: `${summary.open_total} 题${dupTotal ? ` · 已折叠 ${dupTotal} 条重复` : ''} · 清零一个主题 +${summary.clear_bonus} 分` });
   root.appendChild(el('div', { class: 'section-head' }, [
     el('h3', { text: '待清零' }),
-    el('span', { class: 'hint', text: `${summary.open_total} 题${dupTotal ? ` · 已折叠 ${dupTotal} 条重复` : ''} · 清零一个主题 +${summary.clear_bonus} 分` }),
+    filterHead,
   ]));
 
-  for (const [tid, group] of Object.entries(byTopic)) {
-    const items = group.items;
-    const pendingItems = group.pending;
-    const dupItems = group.duplicates;
-    const card = el('section', { class: 'panel', style: 'padding:14px' });
+  /* ---- 学科与知识点筛选条 ---- */
+  let activeSubject = 'all';
+  let activeSkill = 'all';
+  const subjectList = [...new Set(data.items.map((it) => it.subject).filter(Boolean))];
+  const filterPanel = el('section', { class: 'panel', style: 'padding:10px 12px' });
+  const topicCardsSlot = el('div', { class: 'stack', style: 'gap:11px' });
 
-    const counts = [];
-    if (items.length) counts.push(`${items.length} 题待清`);
-    if (pendingItems.length) counts.push(`${pendingItems.length} 题待补录`);
-    if (dupItems.length) counts.push(`${dupItems.length} 题重复`);
-    card.appendChild(el('div', { class: 'row-between', style: 'margin-bottom:10px' }, [
-      el('div', { class: 'row', style: 'gap:8px' }, [
-        el('span', { class: `chip ${SUBJECT_CLASS[group.subject] || ''}`, text: subjectLabel(group.subject) }),
-        el('span', { style: 'font-size:13px;font-weight:800', text: group.title }),
-      ]),
-      el('span', { style: 'font-size:12px;font-weight:800;color:#b45309', text: counts.join(' · ') || '0 题' }),
-    ]));
+  function renderWrongbookList() {
+    filterPanel.innerHTML = '';
+    const subRow = el('div', { class: 'row', style: 'gap:6px;flex-wrap:wrap;align-items:center' }, [
+      el('span', { style: 'font-size:11px;font-weight:800;color:#8a6d3b', text: '学科：' }),
+      ...[['all', '全部'], ...subjectList.map((s) => [s, subjectLabel(s)])].map(([k, label]) => {
+        const on = activeSubject === k;
+        return el('button', {
+          class: `chip${on ? ' on' : ''}`,
+          style: `cursor:pointer;font-size:11px;padding:3px 9px;border:1px solid ${on ? '#0f766e' : '#eaddc9'};background:${on ? '#f0fdfa' : '#fffdf9'};color:${on ? '#0f766e' : '#6b5b52'};font-weight:${on ? '800' : '600'}`,
+          text: label,
+          onclick: () => {
+            if (activeSubject === k) return;
+            activeSubject = k;
+            activeSkill = 'all';
+            renderWrongbookList();
+          },
+        });
+      }),
+    ]);
+    filterPanel.appendChild(subRow);
 
-    const preview = el('div', { class: 'stack', style: 'gap:7px' });
-    items.slice(0, 3).forEach((it) => {
-      const dupTag = it.duplicate_count > 0 ? ` [含${it.duplicate_count}条重复]` : '';
-      preview.appendChild(el('div', {
-        style: 'font-size:11.5px;color:#6b5b52;background:#fdf8f0;border-radius:9px;padding:8px 10px;' +
-          'overflow:hidden;text-overflow:ellipsis;white-space:nowrap',
-        text: `${it.review_status === 'ready' ? it.skill || '未分类' : '待补录'}${dupTag} · ${questionText(it.stem).slice(0, 40)}`,
-      }));
-    });
-    if (items.length > 3) {
-      preview.appendChild(el('div', { style: 'font-size:11px;color:#b6a498', text: `… 共 ${items.length} 题` }));
-    }
-    if (preview.children.length) card.appendChild(preview);
-
-    const editable = items.filter(it => it.can_edit !== false);
-    if (editable.length) card.appendChild(el('button', {
-      class: 'btn full', style: 'margin-top:12px',
-      text: `重做这 ${editable.length} 题`,
-      onclick: () => renderRedo(view, tid, group.title, editable),
-    }));
-
-    if (items.length) card.appendChild(el('button', {
-      class: 'btn ghost full', style: 'margin-top:8px',
-      text: '逐题查看 · AI 分析',
-      onclick: () => showTopicSheet(tid, group.title, items, ai, updateUsage),
-    }));
-    pendingItems.forEach((it) => {
-      card.appendChild(el('div', { style: 'margin-top:9px;padding:9px 10px;border-left:3px solid #d97706;background:#fffbeb;font-size:12px;line-height:1.65' }, [
-        el('strong', { text: `待补录 · ${it.review_reason || '原题信息待核对'}` }),
-        el('div', { style: 'margin-top:4px;white-space:pre-line', text: questionText(it.stem) }),
-        ...imageList(it),
-        it.can_edit === false
-          ? el('div', { class: 'hint', style: 'margin-top:6px', text: `${it.owner_name || '其他用户'} 的个人错题 · 共享只读` })
-          : el('button', {
-              class: 'btn ghost sm', style: 'margin-top:7px',
-              text: '✍️ 补录文字（AI 提取 / 手填）',
-              onclick: () => openPendingEditor(it, view),
-            }),
-      ]));
-    });
-    dupItems.forEach((it) => {
-      const box = el('details', {
-        style: 'margin-top:8px;padding:8px 10px;border-left:3px solid #cbd5e1;background:#f8fafc;border-radius:8px;font-size:12px;color:#64748b',
+    const skillPool = [...new Set(
+      data.items
+        .filter((it) => activeSubject === 'all' || it.subject === activeSubject)
+        .map((it) => (it.skill || '').trim())
+        .filter(Boolean)
+    )];
+    if (skillPool.length) {
+      const skillSel = el('select', {
+        style: 'font-size:11.5px;padding:5px 9px;border:1px solid #eaddc9;border-radius:8px;background:#fffdf9;color:#3b2f2a;max-width:100%',
       }, [
-        el('summary', {
-          style: 'cursor:pointer;list-style:none;display:flex;align-items:center;gap:6px;flex-wrap:wrap',
-        }, [
-          el('span', { style: 'font-size:10.5px;font-weight:800;color:#475569;background:#e2e8f0;border-radius:6px;padding:2px 7px', text: '重复题目' }),
-          el('span', { style: 'color:#475569', text: `主记录在「${it.duplicate_of_title || '其他主题'}」` }),
-          el('span', { style: 'font-size:11px;color:#94a3b8;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%', text: questionText(it.stem).slice(0, 36) }),
-        ]),
-        el('div', { style: 'margin-top:6px;color:#475569;line-height:1.6;white-space:pre-line', text: questionText(it.stem) }),
+        el('option', { value: 'all', text: `全部知识点（${skillPool.length} 个）` }),
+        ...skillPool.map((sk) => el('option', { value: sk, ...(activeSkill === sk ? { selected: true } : {}), text: sk })),
       ]);
-      card.appendChild(box);
-    });
+      skillSel.addEventListener('change', () => {
+        activeSkill = skillSel.value;
+        renderWrongbookList();
+      });
+      filterPanel.appendChild(el('div', { class: 'row', style: 'gap:6px;margin-top:8px;align-items:center;flex-wrap:wrap' }, [
+        el('span', { style: 'font-size:11px;font-weight:800;color:#8a6d3b', text: '知识点：' }),
+        skillSel,
+        activeSkill !== 'all' ? el('button', {
+          class: 'btn ghost sm', style: 'font-size:10.5px;padding:3px 8px', text: '清除筛选',
+          onclick: () => { activeSkill = 'all'; renderWrongbookList(); },
+        }) : null,
+      ]));
+    }
 
-    root.appendChild(card);
+    topicCardsSlot.innerHTML = '';
+    let shownTopics = 0;
+
+    for (const [tid, group] of Object.entries(byTopic)) {
+      if (activeSubject !== 'all' && group.subject !== activeSubject) continue;
+      const matchSkill = (it) => activeSkill === 'all' || (it.skill || '').trim() === activeSkill;
+      const items = group.items.filter(matchSkill);
+      const pendingItems = group.pending.filter(matchSkill);
+      const dupItems = group.duplicates.filter(matchSkill);
+      if (!items.length && !pendingItems.length && !dupItems.length) continue;
+      shownTopics += 1;
+
+      const card = el('section', { class: 'panel', style: 'padding:14px' });
+
+      const counts = [];
+      if (items.length) counts.push(`${items.length} 题待清`);
+      if (pendingItems.length) counts.push(`${pendingItems.length} 题待补录`);
+      if (dupItems.length) counts.push(`${dupItems.length} 题重复`);
+      card.appendChild(el('div', { class: 'row-between', style: 'margin-bottom:10px' }, [
+        el('div', { class: 'row', style: 'gap:8px' }, [
+          el('span', { class: `chip ${SUBJECT_CLASS[group.subject] || ''}`, text: subjectLabel(group.subject) }),
+          el('span', { style: 'font-size:13px;font-weight:800', text: group.title }),
+        ]),
+        el('span', { style: 'font-size:12px;font-weight:800;color:#b45309', text: counts.join(' · ') || '0 题' }),
+      ]));
+
+      const preview = el('div', { class: 'stack', style: 'gap:7px' });
+      items.slice(0, 3).forEach((it) => {
+        const dupTag = it.duplicate_count > 0 ? ` [含${it.duplicate_count}条重复]` : '';
+        preview.appendChild(el('div', {
+          style: 'font-size:11.5px;color:#6b5b52;background:#fdf8f0;border-radius:9px;padding:8px 10px;' +
+            'overflow:hidden;text-overflow:ellipsis;white-space:nowrap',
+          text: `${it.review_status === 'ready' ? it.skill || '未分类' : '待补录'}${dupTag} · ${questionText(it.stem).slice(0, 40)}`,
+        }));
+      });
+      if (items.length > 3) {
+        preview.appendChild(el('div', { style: 'font-size:11px;color:#b6a498', text: `… 共 ${items.length} 题` }));
+      }
+      if (preview.children.length) card.appendChild(preview);
+
+      const editable = group.items.filter((it) => it.can_edit !== false);
+      if (editable.length) card.appendChild(el('button', {
+        class: 'btn full', style: 'margin-top:12px',
+        text: activeSkill === 'all' ? `重做这 ${editable.length} 题` : `重做本主题全部 ${editable.length} 题`,
+        onclick: () => renderRedo(view, tid, group.title, editable),
+      }));
+
+      if (items.length) card.appendChild(el('button', {
+        class: 'btn ghost full', style: 'margin-top:8px',
+        text: activeSkill === 'all' ? '逐题查看 · AI 分析' : `查看筛选出的 ${items.length} 题 · AI 分析`,
+        onclick: () => showTopicSheet(tid, group.title, items, ai, updateUsage),
+      }));
+      pendingItems.forEach((it) => {
+        card.appendChild(el('div', { style: 'margin-top:9px;padding:9px 10px;border-left:3px solid #d97706;background:#fffbeb;font-size:12px;line-height:1.65' }, [
+          el('strong', { text: `待补录 · ${it.review_reason || '原题信息待核对'}` }),
+          el('div', { style: 'margin-top:4px;white-space:pre-line', text: questionText(it.stem) }),
+          ...imageList(it),
+          it.can_edit === false
+            ? el('div', { class: 'hint', style: 'margin-top:6px', text: `${it.owner_name || '其他用户'} 的个人错题 · 共享只读` })
+            : el('button', {
+                class: 'btn ghost sm', style: 'margin-top:7px',
+                text: '✍️ 补录文字（AI 提取 / 手填）',
+                onclick: () => openPendingEditor(it, view),
+              }),
+        ]));
+      });
+      dupItems.forEach((it) => {
+        const box = el('details', {
+          style: 'margin-top:8px;padding:8px 10px;border-left:3px solid #cbd5e1;background:#f8fafc;border-radius:8px;font-size:12px;color:#64748b',
+        }, [
+          el('summary', {
+            style: 'cursor:pointer;list-style:none;display:flex;align-items:center;gap:6px;flex-wrap:wrap',
+          }, [
+            el('span', { style: 'font-size:10.5px;font-weight:800;color:#475569;background:#e2e8f0;border-radius:6px;padding:2px 7px', text: '重复题目' }),
+            el('span', { style: 'color:#475569', text: `主记录在「${it.duplicate_of_title || '其他主题'}」` }),
+            el('span', { style: 'font-size:11px;color:#94a3b8;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%', text: questionText(it.stem).slice(0, 36) }),
+          ]),
+          el('div', { style: 'margin-top:6px;color:#475569;line-height:1.6;white-space:pre-line', text: questionText(it.stem) }),
+        ]);
+        card.appendChild(box);
+      });
+
+      topicCardsSlot.appendChild(card);
+    }
+
+    if (!shownTopics) {
+      topicCardsSlot.appendChild(el('section', { class: 'panel', style: 'text-align:center;padding:24px 14px' }, [
+        el('div', { style: 'font-size:13px;font-weight:800', text: '当前筛选条件下没有错题' }),
+        el('div', { class: 'hint', style: 'margin-top:6px', text: '可以点「全部」或切换其他知识点查看' }),
+      ]));
+    }
   }
+
+  root.appendChild(filterPanel);
+  root.appendChild(topicCardsSlot);
+  renderWrongbookList();
 
   /* ---- 已清零统计 ---- */
   const clearedCount = summary.total_count - summary.open_total - (summary.pending_total || 0);
