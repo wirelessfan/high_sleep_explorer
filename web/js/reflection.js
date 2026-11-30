@@ -55,6 +55,6 @@ export function mountReflection(host, context) {
   }});
   wrap.appendChild(button);
   wrap.appendChild(output);
-  wrap.appendChild(el('p',{class:'hint',text:'当前使用预设规则/本题解析对照，未调用在线 AI。达标≥80分，高匹配≥90分；同题仅奖励一次，修改不重复攒连击。每日基础总结积分上限50分、掉落上限3次；Sunny备考内容按×2结算。'}));
+  wrap.appendChild(el('p',{class:'hint',text:'当前使用预设规则/本题解析对照，未调用在线 AI。达标≥80分，高匹配≥90分；同题仅奖励一次，修改不重复攒连击。每日基础总结积分上限125分、掉落上限3次；Sunny备考内容按×2结算。'}));
   host.appendChild(wrap);
 }

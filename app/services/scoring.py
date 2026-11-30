@@ -95,7 +95,7 @@ def tier_multiplier(tier: str) -> float:
 
 def award_section(conn: sqlite3.Connection, user_id: str, topic_id: str, section_id: str,
                   score: int, passed: bool, is_review: bool, tier: str = "basic") -> dict:
-    """版块完成发分。首通按版块分值，复习固定 +3（日上限）。
+    """版块完成发分。首通按版块分值，复习固定 +8（日上限）。
 
     幂等：同一次提交不会重复发分（由 events.key 唯一约束保证）。
     """
@@ -186,7 +186,7 @@ def topic_complete(conn: sqlite3.Connection, user_id: str, topic_id: str, sectio
 
 def boss_reward(conn: sqlite3.Connection, user_id: str, topic_id: str, section_id: str,
                 passed: bool, tier: str = "basic") -> int:
-    """Boss 版块首通额外发卡包（与 50 积分分开计）。"""
+    """Boss 版块首通额外发卡包（与 125 积分分开计）。"""
     if not passed:
         return 0
     tickets = int(_cfg()["tickets"].get("boss_first", 0))

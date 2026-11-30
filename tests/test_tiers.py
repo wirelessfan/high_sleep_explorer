@@ -194,16 +194,16 @@ class TierApiTests(unittest.TestCase):
         self.assertEqual(r.status_code, 400)
 
     def test_advanced_points_are_multiplied(self):
-        # quick 基础分 15，进阶系数 1.3 → 20
+        # quick 基础分 38，进阶系数 1.3 → 49
         answers = self._answers("advanced")
         r = self.ctx.post(f"/api/v1/topics/{TIERED_TOPIC}/sections/quick/submit?tier=advanced",
                           json={"answers": answers}, headers=self.headers)
         self.assertEqual(r.status_code, 200)
-        self.assertEqual(r.json()["points"], 20)
+        self.assertEqual(r.json()["points"], 49)
         self.assertEqual(r.json()["tier"], "advanced")
 
     def test_progress_isolated_between_tiers(self):
-        for tier, expect in (("basic", 15), ("advanced", 20)):
+        for tier, expect in (("basic", 38), ("advanced", 49)):
             answers = self._answers(tier)
             r = self.ctx.post(f"/api/v1/topics/{TIERED_TOPIC}/sections/quick/submit?tier={tier}",
                               json={"answers": answers}, headers=self.headers)

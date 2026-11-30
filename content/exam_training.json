@@ -7,19 +7,19 @@
   "rewards": {
     "match_threshold": 80,
     "high_threshold": 90,
-    "summary_points": 5,
-    "daily_base_cap": 50,
+    "summary_points": 13,
+    "daily_base_cap": 125,
     "streak_length": 3,
     "daily_drop_cap": 3,
     "drop_pool": [
       {
         "kind": "points",
-        "amount": 10,
+        "amount": 25,
         "weight": 50
       },
       {
         "kind": "points",
-        "amount": 20,
+        "amount": 50,
         "weight": 35
       },
       {

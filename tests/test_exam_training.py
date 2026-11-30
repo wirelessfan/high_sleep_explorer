@@ -85,13 +85,13 @@ def test_synonyms_and_false_rope_conditions(setup):
     equivalent={'concept':'同一根轻绳，两侧拉力相等。','conditions':'绳的质量可忽略，配无摩擦的理想滑轮且绷紧。',
         'method':'分别隔离两端列牛顿第二定律，共用同一个T。有质量的绳不能直接套相等，也不代表张力等于重力。'}
     r=summarize(c,h['sunny'],fp,equivalent)
-    assert r['score']==100 and r['points']==10 and r['streak']==1
+    assert r['score']==100 and r['points']==26 and r['streak']==1
     false={**equivalent,'method':'分别列F=ma。但有质量也始终相等，有摩擦也仍然相等，张力一定等于重力。'}
     r=summarize(c,h['sunny'],fp,false)
     assert r['score']<=40 and r['contradictions'] and r['points']==0
 
 
-@pytest.mark.parametrize('who,expected',[('sunny',10),('student',5),('fake',0)])
+@pytest.mark.parametrize('who,expected',[('sunny',26),('student',13),('fake',0)])
 def test_identity_and_real_accounting(setup,who,expected):
     c,h=setup
     r=summarize(c,h[who],attempted(c,h[who]),parts('rope'))
@@ -120,7 +120,7 @@ def test_high_streak_weighted_reward_and_replays(setup,monkeypatch):
         request_id=str(uuid.uuid4())
         r=summarize(c,h['sunny'],fp,parts(mid),request_id)
     assert r['drop']=={'kind':'tickets','amount':2,'base_amount':1}
-    assert r['streak']==0 and r['drops_today']==1 and r['total_points']==30 and r['total_tickets']==2
+    assert r['streak']==0 and r['drops_today']==1 and r['total_points']==78 and r['total_tickets']==2
     replay=summarize(c,h['sunny'],fp,parts('brake'),request_id)
     assert replay['replayed'] and replay['total_tickets']==2
     updated=summarize(c,h['sunny'],fp,parts('brake','本题检查停车时间。'))
@@ -134,7 +134,7 @@ def test_concurrent_first_summary_cannot_pay_or_count_twice(setup):
     fp=attempted(c,h['sunny'])
     with ThreadPoolExecutor(max_workers=4) as pool:
         results=list(pool.map(lambda _:summarize(c,h['sunny'],fp,parts('rope')),range(4)))
-    assert sum(r['points'] for r in results)==10
+    assert sum(r['points'] for r in results)==26
     assert sum(r['first_summary'] for r in results)==1
     assert all(r['streak']==1 for r in results)
 
@@ -146,7 +146,7 @@ def test_failed_first_attempt_resets_and_retry_does_not_rejoin_streak(setup):
     r=summarize(c,h['sunny'],fp,dict.fromkeys(['concept','conditions','method'],'我会认真学习天天努力'))
     assert r['points']==0 and r['streak']==0
     r=summarize(c,h['sunny'],fp,parts('friction'))
-    assert r['points']==10 and not r['first_summary'] and r['streak']==0
+    assert r['points']==26 and not r['first_summary'] and r['streak']==0
 
 
 def test_daily_caps_and_beijing_day_reset(setup,monkeypatch):
@@ -155,14 +155,15 @@ def test_daily_caps_and_beijing_day_reset(setup,monkeypatch):
     results=[]
     for m in content_loader.exam_training()['models']:
         results.append(summarize(c,h['sunny'],attempted(c,h['sunny'],m['id']),parts(m['id'])))
-    assert sum(r['points'] for r in results)==100
+    assert sum(r['points'] for r in results)==250
     assert sum(bool(r['drop']) for r in results)==3
+    assert results[2]['drop']=={'kind':'points','amount':50,'base_amount':25}
     assert results[-1]['drops_today']==3
     monkeypatch.setattr(study_plan,'today',lambda:date(2026,11,16))
     info=c.get('/api/v1/exam-training',headers=h['sunny']).json()
     assert info['streak']==info['drops_today']==info['base_points_today']==0
     r=summarize(c,h['sunny'],attempted(c,h['sunny'],'rope',1),parts('rope','这题是有质量的绳。'))
-    assert r['points']==10
+    assert r['points']==26
 
 
 def test_repeat_template_is_saved_but_does_not_farm_streak(setup):
@@ -180,7 +181,7 @@ def test_expired_plan_and_identical_question_moved_positions(setup,monkeypatch):
     c,h=setup
     monkeypatch.setattr(study_plan,'today',lambda:date(2027,1,1))
     r=summarize(c,h['sunny'],attempted(c,h['sunny']),parts('rope'))
-    assert r['points']==5
+    assert r['points']==13
     q=model('rope')['questions'][0]
     assert reflections.fingerprint(q)==reflections.fingerprint({**q,'id':'new-id','explain':'编辑解析不重发奖励'})
     assert reflections.plain('0<a<1，x>2')=='0<a<1,x>2'

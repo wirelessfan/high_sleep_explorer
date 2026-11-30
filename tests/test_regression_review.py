@@ -109,9 +109,9 @@ class TestEventScoping(WithTempDb):
         with db.tx() as conn:
             first = scoring.award_section(conn, "u_A", "physics-induction", "quick", 100, True, False)
             second = scoring.award_section(conn, "u_A", "physics-induction", "quick", 100, True, False)
-        self.assertEqual(first["points"], 15)
+        self.assertEqual(first["points"], 38)
         self.assertEqual(second["points"], 0)
-        self.assertEqual(self._user("u_A")["points"], 15)
+        self.assertEqual(self._user("u_A")["points"], 38)
 
     def _user(self, uid):
         with db.ro() as conn:

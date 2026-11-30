@@ -708,7 +708,7 @@ async function renderBoss(body, topicId, sectionId, sec) {
   body.appendChild(el('section', { class: 'panel', style: 'background:linear-gradient(150deg,#4a3b33,#3b2f2a);border-color:#4a3b33' }, [
     el('div', { style: 'font-size:11px;letter-spacing:.18em;color:#a3928a;font-weight:700;text-transform:uppercase', text: 'Boss' }),
     el('div', { style: 'font-size:17px;font-weight:800;color:#fff;margin-top:6px', text: '最后一关' }),
-    el('div', { style: 'font-size:12.5px;color:#d9c8b4;margin-top:6px', text: '答对可得 50 积分 + 1 张卡包' }),
+    el('div', { style: 'font-size:12.5px;color:#d9c8b4;margin-top:6px', text: '答对可得 125 积分 + 1 张卡包' }),
   ]));
 
   const optWrap = optionsBlock(questions, () => answers, () => {

@@ -17,7 +17,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 import app.db as db  # noqa: E402
 from app import content_loader  # noqa: E402
 from app.main import app  # noqa: E402
-from app.services import grading  # noqa: E402
+from app.services import grading, scoring  # noqa: E402
 
 
 @pytest.fixture()
@@ -145,13 +145,13 @@ def test_section_points_awarded_once(client, auth_headers):
                      json={"answers": answers}, headers=auth_headers)
     assert r1.status_code == 200
     first_points = r1.json()["points"]
-    assert first_points == 15
+    assert first_points == 38
 
-    # 重做：只给复习分（3），不是再给 15
+    # 重做：只给复习分（8），不是再给 38
     r2 = client.post("/api/v1/topics/physics-induction/sections/quick/submit",
                      json={"answers": answers}, headers=auth_headers)
     assert r2.status_code == 200
-    assert r2.json()["points"] == 3
+    assert r2.json()["points"] == 8
     assert r2.json()["is_review"] is True
 
 
@@ -168,14 +168,43 @@ def test_points_isolated_between_users(client):
         r = client.post("/api/v1/topics/physics-induction/sections/quick/submit",
                         json={"answers": answers}, headers=h)
         assert r.status_code == 200
-        assert r.json()["points"] == 15, "第二个用户也应拿到首通分"
+        assert r.json()["points"] == 38, "第二个用户也应拿到首通分"
 
 
-def test_reading_awards_five(client, auth_headers):
+def test_reading_awards_thirteen(client, auth_headers):
     r = client.post("/api/v1/topics/physics-induction/sections/summary/read",
                     json={"confirmed": True}, headers=auth_headers)
     assert r.status_code == 200
-    assert r.json()["points"] == 5
+    assert r.json()["points"] == 13
+
+
+def test_scaled_rewards_config_and_effective_values():
+    """确认做题相关积分调整（×2.5 四舍五入）在配置与计分中全部生效。"""
+    rewards = content_loader.rewards()
+    expected_sections = {
+        "quick": 38,
+        "basic": 25,
+        "summary": 13,
+        "hard": 38,
+        "practice": 50,
+        "boss": 125,
+    }
+    assert rewards["sections"] == expected_sections
+    for sid, pts in expected_sections.items():
+        assert scoring.section_points(sid) == pts
+    assert rewards["review_points"] == 8
+    assert rewards["review_daily_cap"] == 50
+    assert rewards["wrongbook"]["clear_bonus"] == 50
+    assert "+50 分" in rewards["wrongbook"]["note"]
+
+    et_rewards = content_loader.exam_training()["rewards"]
+    assert et_rewards["summary_points"] == 13
+    assert et_rewards["daily_base_cap"] == 125
+    assert [(x["kind"], x["amount"]) for x in et_rewards["drop_pool"]] == [
+        ("points", 25),
+        ("points", 50),
+        ("tickets", 1),
+    ]
 
 
 def test_topic_complete_gives_tickets(client, auth_headers):
@@ -960,10 +989,10 @@ def test_redo_clears_and_rewards(client, auth_headers):
     d = r.json()
     assert d["cleared"] == 1
     assert d["remaining"] == 0
-    assert d["bonus"] == 20
+    assert d["bonus"] == 50
 
     me1 = client.get("/api/v1/me", headers=auth_headers).json()
-    assert me1["points"] == me0["points"] + 20
+    assert me1["points"] == me0["points"] + 50
 
     # 同一主题当天再清零不发奖（此时无错题，应直接 400）
     r2 = client.post(f"/api/v1/wrongbook/{tid}/redo",

@@ -8,15 +8,15 @@
     "makeup_per_month": 2
   },
   "sections": {
-    "quick": 15,
-    "basic": 10,
-    "summary": 5,
-    "hard": 15,
-    "practice": 20,
-    "boss": 50
+    "quick": 38,
+    "basic": 25,
+    "summary": 13,
+    "hard": 38,
+    "practice": 50,
+    "boss": 125
   },
-  "review_points": 3,
-  "review_daily_cap": 20,
+  "review_points": 8,
+  "review_daily_cap": 50,
   "tickets": {
     "topic_complete": 2,
     "boss_first": 1,
@@ -156,8 +156,8 @@
     }
   },
   "wrongbook": {
-    "clear_bonus": 20,
-    "note": "一个主题的错题全部重做清零时 +20 分，每主题每天最多发一次。"
+    "clear_bonus": 50,
+    "note": "一个主题的错题全部重做清零时 +50 分，每主题每天最多发一次。"
   },
   "blindbox": {
     "single_cost": 1,

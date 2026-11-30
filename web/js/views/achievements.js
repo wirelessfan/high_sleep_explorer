@@ -219,7 +219,7 @@ export async function renderAchievements(view) {
     if (!afford) {
       const need = st.points_per_card - data.points;
       summaryLine.appendChild(el('div', {
-        text: `还差 ${need} 积分。完成一个主题约 115 分，或明天签到后再来。`,
+        text: `还差 ${need} 积分。完成一个主题约 289 分，或明天签到后再来。`,
       }));
     } else if (st.today_left <= 0) {
       summaryLine.appendChild(el('div', {

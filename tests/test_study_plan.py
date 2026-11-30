@@ -47,14 +47,14 @@ def test_calendar_boundaries(setup,monkeypatch,day,active,mult,phase):
     assert plan['active']==active and plan['points_multiplier']==mult
     assert plan['phase'].get('id')==phase
     r=submit(client,h['sunny'])
-    assert r['points']==15*mult
+    assert r['points']==38*mult
 
 
 @pytest.mark.parametrize('name,mult',[('sunny',2),('mom',1),('fake',1),('student',1)])
 def test_real_username_required_and_tier_stacks(setup,name,mult):
     client,h=setup
     r=submit(client,h[name],tier='advanced')
-    assert r['points']==round(15*1.3)*mult
+    assert r['points']==round(38*1.3)*mult
     assert client.get('/api/v1/me',headers=h[name]).json()['points']==r['points']
     assert bool(client.get('/api/v1/catalog',headers=h[name]).json()['study_plan'])==(name=='sunny')
 
@@ -83,14 +83,14 @@ def test_unit_scope_drives_actual_rewards(setup,tid,sid,tier,mult):
 
 def test_review_cap_uses_base_units_and_legacy_events(setup):
     client,h=setup
-    assert submit(client,h['sunny'])['points']==30
+    assert submit(client,h['sunny'])['points']==76
     with db.tx() as conn:
         scoring._log_event(conn,'sunny','legacy-review','review',{'points':2})
     earned=[submit(client,h['sunny'])['points'] for _ in range(8)]
-    assert sum(earned)==36 and earned[-1]==0
+    assert sum(earned)==96 and earned[-1]==0
     with db.ro() as conn:
         payloads=[json.loads(r[0]) for r in conn.execute("SELECT payload FROM events WHERE user_id='sunny' AND kind='review'")]
-    assert sum(p.get('base_points',p['points']) for p in payloads)==20
+    assert sum(p.get('base_points',p['points']) for p in payloads)==50
 
 
 def test_mixed_review_quota_and_noncore_rewards(setup):
@@ -99,7 +99,7 @@ def test_mixed_review_quota_and_noncore_rewards(setup):
     submit(client,h['sunny'],'physics-energy')
     earned=[submit(client,h['sunny'],'physics-energy')['points']]
     earned += [submit(client,h['sunny'])['points'] for _ in range(8)]
-    assert sum(earned)==37 # 3 normal + 17 doubled
+    assert sum(earned)==92 # 8 normal + 42 doubled
 
 
 def test_boss_concurrent_first_reward_only_once(setup):
@@ -107,10 +107,10 @@ def test_boss_concurrent_first_reward_only_once(setup):
     with ThreadPoolExecutor(max_workers=4) as pool:
         results=list(pool.map(lambda _:submit(client,h['sunny'],sid='boss'), range(4)))
     assert sum(r['topic_reward']['tickets'] for r in results)==2
-    assert sum(r['points']==100 for r in results)==1
+    assert sum(r['points']==250 for r in results)==1
     with db.ro() as conn:
         user=conn.execute("SELECT * FROM users WHERE id='sunny'").fetchone()
-        assert user['tickets']==2 and user['points']==118 # first + three reviews
+        assert user['tickets']==2 and user['points']==298 # first + three reviews
 
 
 def test_topic_complete_balance_is_fresh_in_read_response(setup):
@@ -144,7 +144,7 @@ def test_recommendations_follow_progress_wrongbook_and_date_is_display_only(setu
     daily=client.get('/api/v1/daily?date=2030-01-01',headers=h['sunny']).json()
     assert daily['study_plan']['active'] and daily['study_plan']['days_left']==46
     assert daily['topic']['id']==updated['recommendations'][0]['topic_id']
-    assert submit(client,h['sunny'],sid='boss')['points']==100
+    assert submit(client,h['sunny'],sid='boss')['points']==250
 
 
 def test_config_units_exist_and_excluded_material_stays_out():
@@ -167,7 +167,7 @@ def test_historical_identity_and_unrelated_rewards_do_not_get_bonus(setup):
     with db.tx() as conn:
         conn.execute("UPDATE users SET account_status='historical' WHERE id='sunny'")
     assert client.get('/api/v1/catalog',headers=h['sunny']).json()['study_plan'] is None
-    assert submit(client,h['sunny'])['points']==15
+    assert submit(client,h['sunny'])['points']==38
 
 
 def test_next_unit_skips_out_of_scope_and_daily_counts_only_core(setup):
