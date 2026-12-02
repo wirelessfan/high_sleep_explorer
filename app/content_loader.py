@@ -104,6 +104,12 @@ def wrongbook_taxonomy() -> dict:
     return _read_json(CONTENT_DIR / "wrongbook_taxonomy.json")
 
 
+@lru_cache(maxsize=1)
+def examples_quiz() -> dict:
+    """例题精讲「巩固小测」权威题库。"""
+    return _read_json(CONTENT_DIR / "examples_quiz.json")
+
+
 def history_for(day: date) -> dict:
     """取当天的科学史上事件。
 
@@ -301,3 +307,4 @@ def clear_cache() -> None:
     bosses.cache_clear()
     daily.cache_clear()
     history.cache_clear()
+    examples_quiz.cache_clear()

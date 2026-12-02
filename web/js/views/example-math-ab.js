@@ -2,6 +2,7 @@
 
 import { el } from '../ui.js';
 import { navigate } from '../router.js';
+import { mountExampleQuiz } from '../example-quiz.js';
 
 const EXAMPLE_CSS = `
 .ex-ab{display:flex;flex-direction:column;gap:13px}
@@ -743,20 +744,27 @@ export async function renderMathAbExample(view) {
       style: 'margin-top:11px;padding:10px 12px;border-radius:12px;background:#fffaf2;border:1px solid #f0e4d4;font-size:12.8px;color:#5c4b42;line-height:1.7',
       text: '3. 交卷前 10 秒验算习惯：把算出来的临界整数左右三项（本题是 n = 7, 8, 9）代回原式算一次，峰顶谁最大一眼定乾坤！',
     }),
-    el('div', { class: 'row-between ex-noprint', style: 'gap:8px;flex-wrap:wrap;margin-top:14px' }, [
-      el('button', {
-        type: 'button',
-        class: 'btn sm ghost',
-        text: '📐 去数学直觉实验室',
-        onclick: () => navigate('#/math-trig-lab'),
-      }),
-      el('button', {
-        type: 'button',
-        class: 'btn sm',
-        text: '📖 回到例题精讲',
-        onclick: () => navigate('#/examples/math'),
-      }),
-    ]),
+  ]));
+
+  /* 8. 趁热打铁 · 巩固小测 */
+  const quizHost = el('div');
+  root.appendChild(quizHost);
+  mountExampleQuiz(quizHost, 'math-ab-company');
+
+  /* 9. 底部跳转按钮 */
+  root.appendChild(el('div', { class: 'row-between ex-noprint', style: 'gap:8px;flex-wrap:wrap;padding:2px 2px 8px' }, [
+    el('button', {
+      type: 'button',
+      class: 'btn sm ghost',
+      text: '📐 去数学直觉实验室',
+      onclick: () => navigate('#/math-trig-lab'),
+    }),
+    el('button', {
+      type: 'button',
+      class: 'btn sm',
+      text: '📖 回到例题精讲',
+      onclick: () => navigate('#/examples/math'),
+    }),
   ]));
 
   /* 阅读进度条 */

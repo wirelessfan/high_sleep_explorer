@@ -84,7 +84,7 @@ def base_limit(day: str) -> int:
 
 # 只有这些事件类型代表「当日新获得积分」；盲盒兑换/补偿等不重复计入。
 _EARN_EVENT_KINDS = ("first", "review", "set", "question_feedback_reward", "reflection_reward",
-                     "wrongbook_clear")
+                     "wrongbook_clear", "example_quiz")
 
 
 def _earned_points(conn: sqlite3.Connection, user_id: str, day: str) -> int:

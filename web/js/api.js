@@ -306,3 +306,11 @@ export const getExamModel = (id) => request(`/exam-training/${encodeURIComponent
 export const answerExamQuestion = (id, question_id, picked) => request(`/exam-training/${encodeURIComponent(id)}/answer`, {method:'POST',body:{question_id,picked}});
 export const postReflection = (body) => request('/reflections', {method:'POST',body});
 export const getSectionReflections = (id,sid,tier='basic') => request(`/topics/${encodeURIComponent(id)}/sections/${encodeURIComponent(sid)}/reflections?tier=${encodeURIComponent(tier)}`);
+
+/* ---------- 例题精讲 · 巩固小测 ---------- */
+export const getExampleQuiz = (id) => request(`/examples/${encodeURIComponent(id)}/quiz`);
+export const answerExampleQuiz = (id, question_id, picked) =>
+  request(`/examples/${encodeURIComponent(id)}/quiz/answer`, {
+    method: 'POST',
+    body: { question_id, picked },
+  });

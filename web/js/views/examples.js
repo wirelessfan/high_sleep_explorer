@@ -69,6 +69,11 @@ function exampleCard(item, subj) {
           style: 'font-size:10.5px;padding:2px 8px;background:#fef2f2;border-color:#fecaca;color:#b91c1c',
           text: item.difficulty,
         }),
+        el('span', {
+          class: 'chip',
+          style: 'font-size:10.5px;padding:2px 8px;background:#fffbeb;border-color:#fde68a;color:#b45309;font-weight:800',
+          text: '🎯 2 题巩固 +60 分',
+        }),
       ]),
     ]),
     el('h3', { text: item.title }),
