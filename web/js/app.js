@@ -34,6 +34,7 @@ import { renderMathTrigLab } from './views/math-trig-lab.js';
 import { renderMotorGeneratorLab } from './views/motor-generator-lab.js';
 import { renderChemistryAnimLab } from './views/chemistry-anim-lab.js';
 import { renderEssays, renderEssay } from './views/essays.js';
+import { renderExamples, renderExampleDetail } from './views/examples.js';
 
 function registerRoutes() {
   route('/', renderHome);
@@ -53,6 +54,9 @@ function registerRoutes() {
   route('/chemistry-anim', renderChemistryAnimLab);
   route('/essays', renderEssays);
   route('/essays/:slug', renderEssay);
+  route('/examples', renderExamples);
+  route('/examples/:subject', renderExamples);
+  route('/examples/:subject/:id', renderExampleDetail);
   route('/intuition-guide', (view) => renderEssay(view, { slug: 'intuition' }));
   route('/topic/:id', renderTopic);
   route('/topic/:id/:sid', renderSection);

@@ -18,6 +18,7 @@ import {
   GRADE_ORDER,
   gradeLabel,
 } from '../labs-config.js';
+import { EXAMPLE_SUBJECTS, examplesOf } from '../examples-config.js';
 
 const SUBJECT_ART = {
   physics: '/assets/art/topic-physics.svg',
@@ -180,6 +181,72 @@ function labZone(subjId, rerender) {
   return zone;
 }
 
+/* ---------- ③-A2 单科：例题精讲 ---------- */
+
+function exampleZone(subjId) {
+  const list = examplesOf(subjId);
+  const meta = EXAMPLE_SUBJECTS.find((s) => s.id === subjId);
+  const subjName = meta?.name || '';
+  const color = SUBJECT_COLOR[subjId] || '#f59e0b';
+  const subjClass = SUBJECT_CLASS[subjId] || 'math';
+
+  const zone = el('section', { class: 'zone ex-zone' }, [
+    el('div', { class: 'zone-head' }, [
+      el('div', { class: 'zt', text: '例题精讲' }),
+      el('span', { class: 'zc', text: list.length ? `${list.length} 篇` : '待收录' }),
+      el('button', {
+        type: 'button',
+        class: 'zmore',
+        text: '全部 ›',
+        onclick: () => navigate(`#/examples/${subjId}`),
+      }),
+    ]),
+  ]);
+
+  if (!list.length) {
+    zone.appendChild(el('button', {
+      type: 'button',
+      class: 'ex-empty',
+      onclick: () => navigate(`#/examples/${subjId}`),
+    }, [
+      el('span', { class: 'ex-empty-ico', text: meta?.icon || '📖' }),
+      el('span', {
+        class: 'ex-empty-txt',
+        text: `${subjName} · 经典母题分步精讲持续收录中 · 点击查看或点题`,
+      }),
+      el('span', { class: 'ex-empty-go', text: '›' }),
+    ]));
+    return zone;
+  }
+
+  const wrap = el('div', { class: 'ex-list' });
+  for (const item of list.slice(0, 3)) {
+    wrap.appendChild(el('button', {
+      type: 'button',
+      class: 'ex-card',
+      style: `--sc:${color}`,
+      onclick: () => navigate(item.route),
+    }, [
+      el('div', { class: 'ex-accent' }),
+      el('div', { class: 'ex-body' }, [
+        el('div', { class: 'row', style: 'gap:6px;flex-wrap:wrap' }, [
+          el('span', { class: `chip ${subjClass}`, style: 'font-size:10px;padding:1px 7px', text: item.grade }),
+          el('span', {
+            class: 'chip',
+            style: 'font-size:10px;padding:1px 7px;background:#fef2f2;border-color:#fecaca;color:#b91c1c',
+            text: item.difficulty,
+          }),
+        ]),
+        el('div', { class: 'ex-ttl', text: item.title }),
+        el('div', { class: 'ex-sub', text: item.subtitle }),
+      ]),
+      el('span', { class: 'ex-go', text: '›' }),
+    ]));
+  }
+  zone.appendChild(wrap);
+  return zone;
+}
+
 /* ---------- ③-B 单科：系统闯关主线（按年级分层） ---------- */
 
 function topicCard(subj, t) {
@@ -302,6 +369,7 @@ export async function renderSubjects(view) {
     stage.appendChild(banner(subj));
     const labs = labZone(subj.id, renderPanel);
     if (labs) stage.appendChild(labs);
+    stage.appendChild(exampleZone(subj.id));
     stage.appendChild(topicZone(subj));
     for (const btn of tabs.children) {
       const on = btn.dataset.tab === currentTab;

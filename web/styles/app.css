@@ -1405,3 +1405,38 @@ input[type="checkbox"],input[type="radio"]{accent-color:#b45309}
 .lab-bonus-ico{font-size:20px;line-height:1.1;flex:0 0 auto}
 .lab-bonus-t{font-size:13px;font-weight:900;color:#065f46;line-height:1.4}
 .lab-bonus-d{font-size:11px;color:#4b7d6b;line-height:1.6;margin-top:2px}
+
+/* ---------- 学科页「例题精讲」栏目 ---------- */
+.zone-head .zmore{
+  margin-left:auto;font-size:11.5px;font-weight:800;color:#8a6d3b;
+  padding:2px 6px;border-radius:999px;
+}
+.zone-head .zmore:active{background:#fff7e6}
+.ex-list{display:flex;flex-direction:column;gap:9px}
+.ex-card{
+  display:flex;align-items:center;gap:11px;text-align:left;width:100%;
+  padding:12px 13px;background:var(--card);border:1px solid var(--line);border-radius:14px;
+  box-shadow:0 4px 14px -12px rgba(120,80,30,.55);
+  transition:transform .12s ease,border-color .12s ease;
+}
+.ex-card:active{transform:scale(.986)}
+.ex-card .ex-accent{
+  width:4px;align-self:stretch;border-radius:999px;background:var(--sc,#f59e0b);flex:0 0 auto;
+}
+.ex-card .ex-body{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px}
+.ex-card .ex-ttl{font-size:13.5px;font-weight:800;line-height:1.38;color:var(--ink)}
+.ex-card .ex-sub{font-size:11.5px;color:var(--ink-3);line-height:1.45}
+.ex-card .ex-go{font-size:18px;color:#d9c8b4;flex:0 0 auto;line-height:1}
+.ex-empty{
+  display:flex;align-items:center;gap:9px;text-align:left;width:100%;
+  padding:10px 12px;background:#fffdf8;border:1px dashed #e6d7c1;border-radius:14px;
+  transition:transform .12s ease,background .12s ease;
+}
+.ex-empty:active{transform:scale(.988);background:#fff7e6}
+.ex-empty .ex-empty-ico{
+  width:26px;height:26px;border-radius:8px;display:grid;place-items:center;font-size:14px;
+  background:#fffaf2;border:1px solid #f0e4d4;flex:0 0 auto;
+}
+.ex-empty .ex-empty-txt{flex:1;min-width:0;font-size:11.8px;font-weight:700;color:var(--ink-2);line-height:1.45}
+.ex-empty .ex-empty-go{font-size:17px;color:#d9c8b4;flex:0 0 auto;line-height:1}
+
