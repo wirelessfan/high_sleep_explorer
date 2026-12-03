@@ -695,3 +695,264 @@ def test_character_id_migration_is_idempotent(tmp_path, monkeypatch):
         rows = {r["character_id"]: r["count"] for r in conn.execute(
             "SELECT character_id, count FROM blindbox_owned WHERE user_id='u_m'").fetchall()}
     assert rows == {"labubu-mint": 2, "labubu-rose": 1}, rows
+
+
+# ---------- 角色回炉计划 ----------
+
+def _clean_uid(clean_headers):
+    from app import auth as _auth
+    with db.ro() as conn:
+        return conn.execute(
+            "SELECT id FROM users WHERE token_hash=?",
+            (_auth.hash_token(clean_headers["Authorization"][7:]),),
+        ).fetchone()["id"]
+
+
+def test_blindbox_exposes_recycle_config(client, clean):
+    d = client.get("/api/v1/blindbox", headers=clean).json()
+    rc = d["recycle"]
+    assert rc["cost"] == 5
+    assert rc["max_boxes"] == 10
+    assert set(rc["tiers"]) == {"N", "R", "SR", "SSR"}
+    expected_pools = {
+        "N": {"N", "SR", "SSR", "UR"},
+        "R": {"R", "SR", "SSR", "UR"},
+        "SR": {"SR", "SSR", "UR"},
+        "SSR": {"SSR", "UR"},
+    }
+    for tier_key, expected_rarities in expected_pools.items():
+        pool = rc["tiers"][tier_key]["pool"]
+        assert sum(pool.values()) == pytest.approx(100)
+        assert set(pool) == expected_rarities
+
+
+def test_recycle_single_character_n_never_rolls_r(client, clean):
+    uid = _clean_uid(clean)
+    with db.tx() as conn:
+        conn.execute(
+            "INSERT INTO blindbox_owned(user_id, character_id, count, first_at) VALUES (?,?,36,?)",
+            (uid, "labubu-mint", "2026-01-01T00:00:00"),
+        )
+        conn.execute(
+            "UPDATE users SET blindbox_tickets=7, bb_pity_sr=4, bb_pity_ssr=12 WHERE id=?",
+            (uid,),
+        )
+
+    r = client.post(
+        "/api/v1/blindbox/recycle",
+        json={
+            "rarity": "N",
+            "boxes": 7,
+            "character_id": "labubu-mint",
+            "idempotency_key": "rec-n-single",
+        },
+        headers=clean,
+    )
+    assert r.status_code == 200, r.text
+    d = r.json()
+    assert d["replayed"] is False
+    assert d["box_name"] == "普通回炉盲盒"
+    assert d["tickets_back"] == 0
+    assert d["consumed"] == [{"character_id": "labubu-mint", "name": "薄荷布布", "count": 35}]
+    assert len(d["results"]) == 7
+    assert all(item["rarity"] in {"N", "SR", "SSR", "UR"} for item in d["results"])
+    assert all(item["rarity"] != "R" for item in d["results"])
+    assert d["tickets"] == 7
+    assert d["pity"]["pity_sr"] == 4 and d["pity"]["pity_ssr"] == 12
+
+    mint_drawn = sum(1 for item in d["results"] if item["character_id"] == "labubu-mint")
+    mint_gal = next(g for g in d["gallery"] if g["id"] == "labubu-mint")
+    assert mint_gal["unlocked"] is True
+    assert mint_gal["count"] == 1 + mint_drawn
+
+
+def test_recycle_mixed_sr_preserves_unlocked_when_zero(client, clean, monkeypatch):
+    from app.services import blindbox
+    uid = _clean_uid(clean)
+    with db.tx() as conn:
+        conn.execute(
+            "INSERT INTO blindbox_owned(user_id, character_id, count, first_at) VALUES (?,?,3,?)",
+            (uid, "labubu-mokoko", "2026-01-01T00:00:00"),
+        )
+        conn.execute(
+            "INSERT INTO blindbox_owned(user_id, character_id, count, first_at) VALUES (?,?,2,?)",
+            (uid, "labubu-pronounce", "2026-01-01T00:00:00"),
+        )
+
+    # 先测真实概率池抽取：只能出 SR / SSR / UR
+    r = client.post(
+        "/api/v1/blindbox/recycle",
+        json={"rarity": "SR", "boxes": 1, "idempotency_key": "rec-sr-mix"},
+        headers=clean,
+    )
+    assert r.status_code == 200, r.text
+    d = r.json()
+    assert d["box_name"] == "SR 级回炉盲盒"
+    assert d["consumed"] == [
+        {"character_id": "labubu-mokoko", "name": "甜心 MOKOKO", "count": 3},
+        {"character_id": "labubu-pronounce", "name": "幸运之翼", "count": 2},
+    ]
+    assert len(d["results"]) == 1
+    rolled_id = d["results"][0]["character_id"]
+    assert d["results"][0]["rarity"] in {"SR", "SSR", "UR"}
+
+    by_id = {g["id"]: g for g in d["gallery"]}
+    assert by_id["labubu-mokoko"]["unlocked"] is True
+    assert by_id["labubu-mokoko"]["count"] == (1 if rolled_id == "labubu-mokoko" else 0)
+    assert by_id["labubu-pronounce"]["unlocked"] is True
+    assert by_id["labubu-pronounce"]["count"] == (1 if rolled_id == "labubu-pronounce" else 0)
+
+    # 再固定抽到 UR，明确验证两位原料角色 count == 0 且 unlocked 仍为 True
+    with db.tx() as conn:
+        conn.execute("DELETE FROM events WHERE user_id=? AND kind='bbox_recycle'", (uid,))
+        conn.execute(
+            "UPDATE blindbox_owned SET count=3 WHERE user_id=? AND character_id='labubu-mokoko'",
+            (uid,),
+        )
+        conn.execute(
+            "UPDATE blindbox_owned SET count=2 WHERE user_id=? AND character_id='labubu-pronounce'",
+            (uid,),
+        )
+    monkeypatch.setattr(blindbox, "_roll_recycle_rarity", lambda _pool: "UR")
+    r2 = client.post(
+        "/api/v1/blindbox/recycle",
+        json={"rarity": "SR", "boxes": 1, "idempotency_key": "rec-sr-mix-ur"},
+        headers=clean,
+    )
+    assert r2.status_code == 200, r2.text
+    by_id2 = {g["id"]: g for g in r2.json()["gallery"]}
+    assert by_id2["labubu-mokoko"]["count"] == 0 and by_id2["labubu-mokoko"]["unlocked"] is True
+    assert by_id2["labubu-pronounce"]["count"] == 0 and by_id2["labubu-pronounce"]["unlocked"] is True
+
+
+def test_recycle_ssr_and_reject_ur(client, clean):
+    uid = _clean_uid(clean)
+    with db.tx() as conn:
+        conn.execute(
+            "INSERT INTO blindbox_owned(user_id, character_id, count, first_at) VALUES (?,?,5,?)",
+            (uid, "labubu-rose", "2026-01-01T00:00:00"),
+        )
+        conn.execute(
+            "INSERT INTO blindbox_owned(user_id, character_id, count, first_at) VALUES (?,?,5,?)",
+            (uid, "labubu-zimomo-angel", "2026-01-01T00:00:00"),
+        )
+
+    r_ssr = client.post(
+        "/api/v1/blindbox/recycle",
+        json={
+            "rarity": "SSR",
+            "boxes": 1,
+            "character_id": "labubu-rose",
+            "idempotency_key": "rec-ssr",
+        },
+        headers=clean,
+    )
+    assert r_ssr.status_code == 200, r_ssr.text
+    assert r_ssr.json()["results"][0]["rarity"] in {"SSR", "UR"}
+
+    r_ur = client.post(
+        "/api/v1/blindbox/recycle",
+        json={"rarity": "UR", "boxes": 1, "idempotency_key": "rec-ur"},
+        headers=clean,
+    )
+    assert r_ur.status_code in (400, 422)
+
+
+def test_recycle_idempotent(client, clean):
+    uid = _clean_uid(clean)
+    with db.tx() as conn:
+        conn.execute(
+            "INSERT INTO blindbox_owned(user_id, character_id, count, first_at) VALUES (?,?,6,?)",
+            (uid, "labubu-peach", "2026-01-01T00:00:00"),
+        )
+
+    body = {
+        "rarity": "R",
+        "boxes": 1,
+        "character_id": "labubu-peach",
+        "idempotency_key": "rec-idem-1",
+    }
+    first = client.post("/api/v1/blindbox/recycle", json=body, headers=clean)
+    assert first.status_code == 200, first.text
+    d1 = first.json()
+    assert d1["replayed"] is False
+
+    second = client.post("/api/v1/blindbox/recycle", json=body, headers=clean)
+    assert second.status_code == 200, second.text
+    d2 = second.json()
+    assert d2["replayed"] is True
+    assert d2["results"] == d1["results"]
+    assert d2["consumed"] == d1["consumed"]
+    assert d2["gallery"] == d1["gallery"]
+
+
+def test_recycle_validation_and_does_not_touch_tickets_or_pity(client, clean):
+    uid = _clean_uid(clean)
+    with db.tx() as conn:
+        conn.execute(
+            "INSERT INTO blindbox_owned(user_id, character_id, count, first_at) VALUES (?,?,4,?)",
+            (uid, "labubu-classic", "2026-01-01T00:00:00"),
+        )
+        conn.execute(
+            "INSERT INTO blindbox_owned(user_id, character_id, count, first_at) VALUES (?,?,5,?)",
+            (uid, "labubu-sky", "2026-01-01T00:00:00"),
+        )
+        conn.execute(
+            "UPDATE users SET blindbox_tickets=8, bb_pity_sr=6, bb_pity_ssr=19 WHERE id=?",
+            (uid,),
+        )
+
+    # 1) 副本不足（N 级只有 4 个，不够 5 个）
+    r_short = client.post(
+        "/api/v1/blindbox/recycle",
+        json={"rarity": "N", "boxes": 1, "idempotency_key": "rec-short"},
+        headers=clean,
+    )
+    assert r_short.status_code == 400
+    assert "副本不足" in r_short.json()["detail"]
+
+    # 2) 跨稀有度指定角色（选 N 档却传 R 级角色）
+    r_mismatch = client.post(
+        "/api/v1/blindbox/recycle",
+        json={
+            "rarity": "N",
+            "boxes": 1,
+            "character_id": "labubu-sky",
+            "idempotency_key": "rec-mismatch",
+        },
+        headers=clean,
+    )
+    assert r_mismatch.status_code == 400
+    assert "稀有度不匹配" in r_mismatch.json()["detail"]
+
+    # 3) 超 10 盒
+    r_over = client.post(
+        "/api/v1/blindbox/recycle",
+        json={"rarity": "R", "boxes": 11, "idempotency_key": "rec-over"},
+        headers=clean,
+    )
+    assert r_over.status_code == 422
+
+    # 4) 正常 R 级回炉 1 盒，验证盲盒券与保底完全不变
+    r_ok = client.post(
+        "/api/v1/blindbox/recycle",
+        json={
+            "rarity": "R",
+            "boxes": 1,
+            "character_id": "labubu-sky",
+            "idempotency_key": "rec-r-ok",
+        },
+        headers=clean,
+    )
+    assert r_ok.status_code == 200, r_ok.text
+    d = r_ok.json()
+    assert d["results"][0]["rarity"] in {"R", "SR", "SSR", "UR"}
+    assert d["tickets"] == 8
+    assert d["pity"]["pity_sr"] == 6
+    assert d["pity"]["pity_ssr"] == 19
+    with db.ro() as conn:
+        row = conn.execute(
+            "SELECT blindbox_tickets, bb_pity_sr, bb_pity_ssr FROM users WHERE id=?",
+            (uid,),
+        ).fetchone()
+    assert (row["blindbox_tickets"], row["bb_pity_sr"], row["bb_pity_ssr"]) == (8, 6, 19)

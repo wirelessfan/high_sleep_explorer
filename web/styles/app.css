@@ -872,6 +872,99 @@ a{color:inherit;text-decoration:none}
   padding: 1px 5px;
 }
 
+.bb-recycle-panel {
+  background: linear-gradient(180deg, #fffdf9, #fff);
+  border-color: #f0e2cb;
+}
+.bb-recycle-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 10px;
+}
+.bb-recycle-tab {
+  min-width: 0;
+  padding: 7px 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 800;
+  background: #fff;
+  border: 1px solid var(--line);
+  color: var(--ink-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: background .14s ease, color .14s ease, border-color .14s ease, transform .12s ease;
+}
+.bb-recycle-tab:active { transform: scale(.98); }
+.bb-recycle-tab.has-stock {
+  border-color: #f3d7a4;
+  background: #fffaf0;
+  color: #7c4a2d;
+}
+.bb-recycle-tab.active {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: #fff;
+  box-shadow: 0 4px 12px -6px rgba(59, 47, 42, .45);
+}
+.bb-recycle-meta {
+  margin-top: 10px;
+  padding: 9px 11px;
+  border-radius: 12px;
+  background: #fdf8f0;
+  border: 1px solid var(--line);
+}
+.bb-recycle-rule {
+  font-size: 12px;
+  font-weight: 800;
+  color: #5c4b42;
+  line-height: 1.5;
+}
+.bb-recycle-rates {
+  font-size: 11.5px;
+  color: #8a7362;
+  margin-top: 3px;
+  line-height: 1.5;
+}
+.bb-recycle-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+}
+.bb-recycle-select {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  padding: 9px 10px;
+  border: 1px solid #eaddc9;
+  border-radius: 9px;
+  background: #fff;
+  color: var(--ink);
+  font-size: 12.5px;
+}
+.bb-recycle-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.bb-recycle-boxes {
+  flex: 1 1 150px;
+  width: auto;
+}
+.bb-recycle-row .btn {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+.bb-recycle-note {
+  font-size: 11px;
+  color: #a3928a;
+  line-height: 1.65;
+  margin-top: 8px;
+}
+
 /* ---------- 放松抽卡：动物卡池 ---------- */
 .rg-hero { overflow: hidden; }
 .rg-stats {

@@ -37,6 +37,10 @@ def _cfg() -> dict:
     return content_loader.rewards()["blindbox"]
 
 
+def recycle_config() -> dict:
+    return _cfg()["recycle"]
+
+
 def _wall_cfg() -> dict:
     return content_loader.rewards()["wishes"]
 
@@ -219,6 +223,174 @@ def draw(conn: sqlite3.Connection, user: sqlite3.Row, count: int,
         conn, user_id, f"bbox:{idempotency_key}", "blindbox", payload
     ):
         raise ValueError("同一开盒请求已在处理中，请重试")
+
+    return {"replayed": False, **payload}
+
+
+def _roll_recycle_rarity(pool_cfg: dict[str, float | int]) -> str:
+    items = [(r, float(w)) for r, w in pool_cfg.items() if float(w) > 0]
+    total = sum(w for _, w in items)
+    if total <= 0:
+        raise ValueError("回炉盲盒概率配置无效")
+    roll = random.uniform(0, total)
+    acc = 0.0
+    for rarity, weight in items:
+        acc += weight
+        if roll <= acc:
+            return rarity
+    return items[-1][0]
+
+
+def recycle(
+    conn: sqlite3.Connection,
+    user: sqlite3.Row,
+    rarity: str,
+    boxes: int,
+    idempotency_key: str,
+    character_id: str | None = None,
+) -> dict:
+    """角色回炉计划：消耗指定稀有度副本，抽取对应品级回炉盲盒。"""
+    rcfg = recycle_config()
+    cost = int(rcfg.get("cost", 5))
+    max_boxes = int(rcfg.get("max_boxes", 10))
+    tiers = rcfg.get("tiers") or {}
+    user_id = user["id"]
+
+    if rarity not in tiers:
+        raise ValueError("不支持该稀有度回炉")
+    if not isinstance(boxes, int) or isinstance(boxes, bool) or not 1 <= boxes <= max_boxes:
+        raise ValueError("一次回炉盒数必须为 1–10")
+
+    if idempotency_key:
+        prev = events.find(conn, user_id, f"bbox_recycle:{idempotency_key}", "bbox_recycle")
+        if prev:
+            return {"replayed": True, **json.loads(prev["payload"])}
+
+    last = conn.execute(
+        "SELECT created_at FROM events WHERE user_id=? AND kind='bbox_recycle' "
+        "ORDER BY id DESC LIMIT 1",
+        (user_id,),
+    ).fetchone()
+    if last:
+        try:
+            elapsed = (datetime.now() - datetime.fromisoformat(last["created_at"])).total_seconds()
+        except (TypeError, ValueError):
+            elapsed = float("inf")
+        if 0 <= elapsed < 1:
+            raise ValueError("操作太快，请稍后再试")
+
+    need = cost * boxes
+    by_id = {ch["id"]: ch for ch in _characters() if ch["rarity"] == rarity}
+    if character_id:
+        ch = by_id.get(character_id)
+        if not ch:
+            raise ValueError("所选角色不存在或稀有度不匹配")
+        row = conn.execute(
+            "SELECT count FROM blindbox_owned WHERE user_id=? AND character_id=?",
+            (user_id, character_id),
+        ).fetchone()
+        count = int(row["count"]) if row else 0
+        if count < need:
+            raise ValueError(f"「{ch['name']}」副本不足，需要 {need} 个，当前 {count} 个")
+        deductions = [(ch, need)]
+    else:
+        if not by_id:
+            raise ValueError("不支持该稀有度回炉")
+        placeholders = ",".join("?" for _ in by_id)
+        rows = conn.execute(
+            f"SELECT character_id, count FROM blindbox_owned "
+            f"WHERE user_id=? AND count > 0 AND character_id IN ({placeholders}) "
+            f"ORDER BY count DESC, character_id ASC",
+            (user_id, *by_id.keys()),
+        ).fetchall()
+        total_avail = sum(int(r["count"]) for r in rows)
+        if total_avail < need:
+            raise ValueError(f"{rarity} 级角色副本不足，需要 {need} 个，当前共 {total_avail} 个")
+        deductions = []
+        rem = need
+        for r in rows:
+            if rem <= 0:
+                break
+            take = min(int(r["count"]), rem)
+            deductions.append((by_id[r["character_id"]], take))
+            rem -= take
+
+    tier_cfg = tiers[rarity]
+    pool_cfg = tier_cfg["pool"]
+    pools = _pools()
+    if not any(pools.get(r) for r in pool_cfg):
+        raise ValueError("回炉盲盒角色池为空")
+
+    for ch, take in deductions:
+        conn.execute(
+            "UPDATE blindbox_owned SET count = count - ? "
+            "WHERE user_id=? AND character_id=?",
+            (take, user_id, ch["id"]),
+        )
+
+    results = []
+    new_unlocks = []
+    drawn: set[str] = set()
+
+    for _ in range(boxes):
+        rolled_rarity = _roll_recycle_rarity(pool_cfg)
+        pool = pools.get(rolled_rarity) or next(pools[r] for r in pool_cfg if pools.get(r))
+        fresh = [c for c in pool if c["id"] not in drawn]
+        ch = random.choice(fresh or pool)
+        drawn.add(ch["id"])
+
+        row = conn.execute(
+            "SELECT count FROM blindbox_owned WHERE user_id=? AND character_id=?",
+            (user_id, ch["id"]),
+        ).fetchone()
+
+        is_new = row is None
+        if is_new:
+            conn.execute(
+                "INSERT INTO blindbox_owned(user_id, character_id, count, first_at) "
+                "VALUES (?,?,1,?)",
+                (user_id, ch["id"], _now()),
+            )
+            new_unlocks.append(ch["id"])
+        else:
+            conn.execute(
+                "UPDATE blindbox_owned SET count = count + 1 "
+                "WHERE user_id=? AND character_id=?",
+                (user_id, ch["id"]),
+            )
+
+        results.append({
+            "character_id": ch["id"],
+            "name": ch["name"],
+            "en": ch.get("en", ""),
+            "rarity": ch["rarity"],
+            "series": ch.get("series", "classic"),
+            "edition": ch.get("edition", ""),
+            "color": ch.get("color", ""),
+            "accessory": ch.get("accessory", ""),
+            "image": _image_url(ch["image"]),
+            "quote": ch.get("quote", ""),
+            "is_new": is_new,
+            "tickets_back": 0,
+        })
+
+    payload = {
+        "results": results,
+        "new_unlocks": new_unlocks,
+        "tickets_back": 0,
+        "recycle_rarity": rarity,
+        "box_name": tier_cfg["name"],
+        "boxes": boxes,
+        "consumed": [
+            {"character_id": ch["id"], "name": ch["name"], "count": take}
+            for ch, take in deductions
+        ],
+    }
+
+    if idempotency_key and not events.log(
+        conn, user_id, f"bbox_recycle:{idempotency_key}", "bbox_recycle", payload
+    ):
+        raise ValueError("同一回炉请求已在处理中，请重试")
 
     return {"replayed": False, **payload}
 

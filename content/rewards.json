@@ -189,6 +189,28 @@
     "exchange_points": 100,
     "exchange_daily_limit": 9,
     "checkin_drop_rate": 0.3,
+    "recycle": {
+      "cost": 5,
+      "max_boxes": 10,
+      "tiers": {
+        "N": {
+          "name": "普通回炉盲盒",
+          "pool": { "N": 55, "SR": 27, "SSR": 14, "UR": 4 }
+        },
+        "R": {
+          "name": "R 级回炉盲盒",
+          "pool": { "R": 48, "SR": 30, "SSR": 16, "UR": 6 }
+        },
+        "SR": {
+          "name": "SR 级回炉盲盒",
+          "pool": { "SR": 60, "SSR": 30, "UR": 10 }
+        },
+        "SSR": {
+          "name": "SSR 级回炉盲盒",
+          "pool": { "SSR": 75, "UR": 25 }
+        }
+      }
+    },
     "note": "盲盒用独立盲盒券（blindbox_tickets），与卡片卡包互不干扰。重复角色转盲盒券；实物兑换消耗 1 个副本并复用成就卡兑现码与家长核销链路，每月每角色 1 次。"
   },
   "wishes": {

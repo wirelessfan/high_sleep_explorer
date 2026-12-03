@@ -75,6 +75,174 @@ export async function renderBlindbox(view) {
     maxExchange < 1 ? el('div', { class: 'hint', style: 'margin-top:8px', text: data.exchange.remaining_today < 1 ? '今天的兑换额度已用完，明天再来。' : '积分不足，做题积累积分后即可兑换。' }) : null,
   ]));
 
+  /* ---- ♻️ 角色回炉计划 ---- */
+  const recycleCfg = data.recycle;
+  if (recycleCfg?.tiers) {
+    const RECYCLE_RARITIES = ['N', 'R', 'SR', 'SSR'].filter((r) => recycleCfg.tiers[r]);
+    const recycleCost = Number(recycleCfg.cost || 5);
+    const recycleMaxBatch = Number(recycleCfg.max_boxes || 10);
+
+    const recycleStats = Object.fromEntries(RECYCLE_RARITIES.map((r) => {
+      const chars = data.gallery
+        .filter((c) => c.rarity === r && c.count > 0)
+        .sort((a, b) => b.count - a.count || a.id.localeCompare(b.id));
+      const totalCopies = chars.reduce((sum, c) => sum + c.count, 0);
+      const maxBoxes = Math.floor(totalCopies / recycleCost);
+      return [r, { chars, totalCopies, maxBoxes }];
+    }));
+
+    let activeRecycleRarity = RECYCLE_RARITIES[0] || 'N';
+    let bestBoxes = 0;
+    RECYCLE_RARITIES.forEach((r) => {
+      const b = recycleStats[r].maxBoxes;
+      if (b > bestBoxes) {
+        bestBoxes = b;
+        activeRecycleRarity = r;
+      }
+    });
+
+    const recycleTabs = el('div', { class: 'bb-recycle-tabs' });
+    const recycleBody = el('div', { class: 'bb-recycle-body' });
+    let recycling = false;
+
+    function renderRecycleBody() {
+      recycleBody.innerHTML = '';
+      const tier = recycleCfg.tiers[activeRecycleRarity];
+      const stat = recycleStats[activeRecycleRarity];
+      const poolText = RARITY_ORDER
+        .filter((k) => tier.pool?.[k] !== undefined)
+        .map((k) => `${k} ${tier.pool[k]}%`)
+        .join(' · ');
+
+      recycleBody.appendChild(el('div', { class: 'bb-recycle-meta' }, [
+        el('div', { class: 'bb-recycle-rule', text: `${recycleCost} 个 ${activeRecycleRarity} 级副本 → 1 个${tier.name}` }),
+        el('div', { class: 'bb-recycle-rates', text: `可抽：${poolText}` }),
+      ]));
+
+      const singleChars = stat.chars.filter((c) => c.count >= recycleCost);
+      const sourceSelect = el('select', {
+        class: 'bb-recycle-select',
+        'aria-label': '选择回炉角色来源',
+      }, [
+        el('option', {
+          value: '',
+          text: `同稀有度混合回炉（共 ${stat.totalCopies} 个副本 · 最多换 ${stat.maxBoxes} 盒）`,
+        }),
+        ...singleChars.map((c) => el('option', {
+          value: c.id,
+          text: `${c.name} ×${c.count} · 最多换 ${Math.floor(c.count / recycleCost)} 盒`,
+        })),
+      ]);
+
+      const boxSelect = el('select', {
+        class: 'bb-recycle-select bb-recycle-boxes',
+        'aria-label': '选择回炉盒数',
+      });
+      const recycleBtn = el('button', {
+        type: 'button',
+        class: 'btn sm',
+        text: '♻️ 回炉并开盒',
+      });
+      const shortageHint = el('div', {
+        class: 'hint',
+        style: 'margin-top:6px',
+      });
+
+      function syncBoxes() {
+        const pickedId = sourceSelect.value;
+        const picked = pickedId ? stat.chars.find((c) => c.id === pickedId) : null;
+        const availCopies = picked ? picked.count : stat.totalCopies;
+        const availBoxes = Math.min(recycleMaxBatch, Math.floor(availCopies / recycleCost));
+
+        boxSelect.innerHTML = '';
+        if (availBoxes >= 1) {
+          for (let i = 1; i <= availBoxes; i += 1) {
+            boxSelect.appendChild(el('option', {
+              value: String(i),
+              text: `${i} 盒 · 消耗 ${i * recycleCost} 个`,
+            }));
+          }
+          boxSelect.disabled = false;
+          recycleBtn.disabled = false;
+          shortageHint.hidden = true;
+        } else {
+          boxSelect.appendChild(el('option', {
+            value: '0',
+            text: `不足 ${recycleCost} 个副本（当前 ${availCopies} 个）`,
+          }));
+          boxSelect.disabled = true;
+          recycleBtn.disabled = true;
+          shortageHint.hidden = false;
+          shortageHint.textContent = `再攒 ${Math.max(1, recycleCost - availCopies)} 个同稀有度副本就能回炉 1 盒`;
+        }
+      }
+
+      sourceSelect.addEventListener('change', syncBoxes);
+      recycleBtn.addEventListener('click', async () => {
+        if (recycling) return;
+        const boxes = Number(boxSelect.value);
+        if (!boxes || boxes < 1) return;
+        const characterId = sourceSelect.value || null;
+        recycling = true;
+        recycleBtn.disabled = true;
+        recycleBtn.textContent = '回炉开盒中…';
+        sourceSelect.disabled = true;
+        boxSelect.disabled = true;
+        try {
+          const res = await api.recycleBlindbox(
+            activeRecycleRarity,
+            boxes,
+            `${Date.now()}-${activeRecycleRarity}-${boxes}`,
+            characterId,
+          );
+          showDrawResult(res, () => renderBlindbox(view));
+        } catch (err) {
+          toast(err.message || '回炉失败');
+          recycling = false;
+          recycleBtn.textContent = '♻️ 回炉并开盒';
+          sourceSelect.disabled = false;
+          syncBoxes();
+        }
+      });
+
+      syncBoxes();
+      recycleBody.appendChild(el('div', { class: 'bb-recycle-controls' }, [
+        sourceSelect,
+        el('div', { class: 'bb-recycle-row' }, [boxSelect, recycleBtn]),
+      ]));
+      recycleBody.appendChild(shortageHint);
+      recycleBody.appendChild(el('div', {
+        class: 'bb-recycle-note',
+        text: '回炉扣除副本后，收藏册仍永久保留解锁状态；不消耗盲盒券，不重置常规保底。',
+      }));
+    }
+
+    RECYCLE_RARITIES.forEach((r) => {
+      const stat = recycleStats[r];
+      const tabBtn = el('button', {
+        type: 'button',
+        class: `bb-recycle-tab${r === activeRecycleRarity ? ' active' : ''}${stat.maxBoxes > 0 ? ' has-stock' : ''}`,
+        text: `${r} 回炉 · 可换 ${stat.maxBoxes} 盒`,
+        onclick: () => {
+          if (recycling) return;
+          activeRecycleRarity = r;
+          recycleTabs.querySelectorAll('.bb-recycle-tab').forEach((node, idx) => {
+            node.classList.toggle('active', RECYCLE_RARITIES[idx] === activeRecycleRarity);
+          });
+          renderRecycleBody();
+        },
+      });
+      recycleTabs.appendChild(tabBtn);
+    });
+
+    renderRecycleBody();
+    root.appendChild(el('section', { class: 'panel bb-recycle-panel', style: 'padding:14px' }, [
+      el('div', { style: 'font-size:13px;font-weight:800', text: '♻️ 角色回炉计划' }),
+      recycleTabs,
+      recycleBody,
+    ]));
+  }
+
   /* ---- 盲盒收藏册 ---- */
   root.appendChild(el('div', { class: 'section-head' }, [
     el('h3', { text: '盲盒收藏册' }),
@@ -175,6 +343,7 @@ export async function renderBlindbox(view) {
       `概率：${RARITY_ORDER.filter((r) => data.rates[r] !== undefined).map((r) => `${r} ${data.rates[r]}%`).join(' · ')}。`,
       'SR / SSR / UR 均可换实物，重复角色返还盲盒券（SR +1 / SSR +2 / UR +3）。',
       `积分兑换：${data.exchange.points} 积分 = 1 张盲盒券，每天最多兑换 ${data.exchange.daily_limit} 张。`,
+      `角色回炉计划：N / R / SR / SSR 每 ${data.recycle?.cost || 5} 个同稀有度副本可回炉换开 1 个对应品级盲盒，扣除副本后收藏册仍永久保留解锁，不消耗盲盒券也不重置保底。`,
     ].map((t) => el('div', { style: 'font-size:11.5px;color:#6b5b52;line-height:1.8', text: `· ${t}` })),
   ]));
 
@@ -279,15 +448,22 @@ function showDrawResult(res, onClose) {
   ]);
 
   const actions = el('div', { class: 'row', style: 'gap:8px;margin-top:15px' }, [
-    el('button', { class: 'btn', style: 'flex:1', text: '再开一次',
+    el('button', { class: 'btn', style: 'flex:1', text: res.box_name ? '继续回炉' : '再开一次',
       onclick: () => { document.getElementById('overlay').hidden = true; onClose?.(); } }),
     el('button', { class: 'btn ghost', style: 'flex:1', text: '看收藏册',
       onclick: () => { document.getElementById('overlay').hidden = true; onClose?.(); } }),
   ]);
 
+  let sub = res.new_unlocks.length ? `🎉 新解锁 ${res.new_unlocks.length} 个角色` : '都是老朋友啦';
+  if (res.box_name) {
+    const consumedText = (res.consumed || []).map((c) => `${c.name} ×${c.count}`).join('、');
+    const unlockPart = res.new_unlocks.length ? ` · 🎉 新解锁 ${res.new_unlocks.length} 个` : '';
+    sub = `♻️ ${res.box_name}${consumedText ? ` · 已消耗 ${consumedText}` : ''}${unlockPart}`;
+  }
+
   openSheet(el('div', {}, [grid, summary, actions]), {
     title: res.results.length > 1 ? `开盒结果 · ${res.results.length} 个` : '开盒结果',
-    sub: res.new_unlocks.length ? `🎉 新解锁 ${res.new_unlocks.length} 个角色` : '都是老朋友啦',
+    sub,
   });
 }
 

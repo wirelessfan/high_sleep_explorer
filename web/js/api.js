@@ -275,6 +275,16 @@ export const exchangeBlindbox = (count = 1) =>
   request('/blindbox/exchange', { method: 'POST', body: { count } });
 export const redeemBlindbox = (characterId) =>
   request('/blindbox/redeem', { method: 'POST', body: { character_id: characterId } });
+export const recycleBlindbox = (rarity, boxes, key, characterId = null) =>
+  request('/blindbox/recycle', {
+    method: 'POST',
+    body: {
+      rarity,
+      boxes,
+      idempotency_key: key,
+      ...(characterId ? { character_id: characterId } : {}),
+    },
+  });
 
 /* ---------- 许愿墙 ---------- */
 

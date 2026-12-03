@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import sqlite3
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
@@ -24,6 +25,13 @@ class ExchangeIn(BaseModel):
 
 class RedeemIn(BaseModel):
     character_id: str = Field(min_length=1, max_length=64)
+
+
+class RecycleIn(BaseModel):
+    rarity: Literal["N", "R", "SR", "SSR"]
+    boxes: int = Field(default=1, ge=1, le=10)
+    character_id: str | None = Field(default=None, max_length=64)
+    idempotency_key: str = Field(min_length=1, max_length=64)
 
 
 def _cfg() -> dict:
@@ -56,6 +64,7 @@ def _snapshot(conn: sqlite3.Connection, user: sqlite3.Row) -> dict:
         "rates": cfg["rarity"],
         "value_cny": cfg["value_cny"],
         "exchange": blindbox.exchange_status(conn, user["id"]),
+        "recycle": blindbox.recycle_config(),
         "wish_bonus": _wall_cfg().get("ticket_reward", 1),
     }
 
@@ -112,4 +121,28 @@ def redeem(body: RedeemIn, user: sqlite3.Row = Depends(current_user)):
             raise HTTPException(status_code=400, detail=str(exc))
         gallery = blindbox.gallery(conn, fresh["id"])
     res["gallery"] = gallery
+    return res
+
+
+@router.post("/blindbox/recycle")
+def recycle(body: RecycleIn, user: sqlite3.Row = Depends(current_user)):
+    with db.tx() as conn:
+        fresh = conn.execute("SELECT * FROM users WHERE id=?", (user["id"],)).fetchone()
+        try:
+            res = blindbox.recycle(
+                conn,
+                fresh,
+                body.rarity,
+                body.boxes,
+                body.idempotency_key,
+                body.character_id,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+        snap = _snapshot(conn, fresh)
+        gallery = blindbox.gallery(conn, fresh["id"])
+    res.update(snap)
+    res["gallery"] = gallery
+    res["unlocked"] = sum(1 for g in gallery if g["unlocked"])
+    res["total"] = len(gallery)
     return res
