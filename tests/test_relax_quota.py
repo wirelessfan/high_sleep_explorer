@@ -531,4 +531,149 @@ def test_stale_device_put_state_cannot_erase_server_prizes(account):
     assert cleared['total'] == 0 and cleared['counts'] == {} and cleared['prizes'] == {}
 
 
+def test_mini_games_chicks_and_tigers_cannot_be_zeroed_by_stale_or_reset_put(account):
+    """小游戏（小鸡/小老虎/贴纸/开心积分）服务端防清零单调保护：旧端/空端/抽卡重置均不得清零。"""
+    import json
+    client, _, headers = account
+
+    sunny_chicks = {'chick-gold': 3, 'chick-silver': 4, 'chick-normal': 4}
+    sunny_chicks_total = {'chick-gold': 3, 'chick-silver': 9, 'chick-normal': 24}
+    sunny_tigers = {'tiger-gold': 2, 'tiger-silver': 3, 'tiger-bronze': 5, 'tiger-normal': 3}
+    sunny_tigers_total = {'tiger-gold': 2, 'tiger-silver': 8, 'tiger-bronze': 5, 'tiger-normal': 13}
+    sunny_mg = {
+        'collection': {'cotton-rabbit': 4, 'cloud-whale': 1},
+        'chicks': sunny_chicks,
+        'chicksTotal': sunny_chicks_total,
+        'tigers': sunny_tigers,
+        'tigersTotal': sunny_tigers_total,
+        'points': 680,
+        'plays': {'egg': 24, 'wheel': 18, 'slot': 7},
+        'history': [{'id': 'chick-gold', 'at': 5000, 'isCarry': True}],
+    }
+    initial_state = {
+        'counts': {'tiny-dino': 10, 'orange-cat': 173},
+        'history': [{'id': 'tiny-dino', 'at': 1000}],
+        'pityR': 3,
+        'pitySr': 12,
+        'total': 183,
+        'prizes': {'p-kao-yu': 1},
+        'prizeHistory': [{'id': 'p-kao-yu', 'at': 1000}],
+        'miniGames': sunny_mg,
+    }
+    r0 = client.put('/api/v1/relax/gacha/state', headers=headers, json={'data': json.dumps(initial_state)})
+    assert r0.status_code == 200
+
+    # 场景 A：旧抽卡页不带 miniGames 回写 total=184 -> 完整保留全部小鸡与小老虎，绝不被抹成 null
+    r_a = client.put('/api/v1/relax/gacha/state', headers=headers, json={'data': json.dumps({
+        'counts': {'tiny-dino': 10, 'orange-cat': 174},
+        'history': [{'id': 'orange-cat', 'at': 2000}],
+        'pityR': 4,
+        'pitySr': 13,
+        'total': 184,
+        'prizes': {'p-kao-yu': 1},
+        'prizeHistory': [],
+    })})
+    assert r_a.status_code == 200
+    st_a = json.loads(client.get('/api/v1/relax/gacha/state', headers=headers).json()['data'])
+    assert st_a['total'] == 184
+    assert {h['id'] for h in st_a['history']} == {'tiny-dino', 'orange-cat'}
+    assert st_a['miniGames']['chicks'] == sunny_chicks
+    assert st_a['miniGames']['chicksTotal'] == sunny_chicks_total
+    assert st_a['miniGames']['tigers'] == sunny_tigers
+    assert st_a['miniGames']['tigersTotal'] == sunny_tigers_total
+    assert st_a['miniGames']['points'] == 680
+    assert st_a['miniGames']['plays'] == {'egg': 24, 'wheel': 18, 'slot': 7}
+
+    # 场景 B：旧端/空端带着全 0 或更少小鸡回写 -> 服务端单调保护不减
+    r_b = client.put('/api/v1/relax/gacha/state', headers=headers, json={'data': json.dumps({
+        'counts': {'tiny-dino': 1},
+        'total': 1,
+        'prizes': {},
+        'miniGames': {
+            'collection': {'cotton-rabbit': 1},
+            'chicks': {'chick-normal': 1},
+            'chicksTotal': {'chick-normal': 1},
+            'tigers': {},
+            'tigersTotal': {},
+            'points': 10,
+            'plays': {'egg': 1, 'wheel': 0, 'slot': 0},
+            'history': [{'id': 'chick-normal', 'at': 6000, 'isCarry': False}],
+        },
+    })})
+    assert r_b.status_code == 200
+    st_b = json.loads(client.get('/api/v1/relax/gacha/state', headers=headers).json()['data'])
+    assert st_b['total'] == 184
+    assert st_b['miniGames']['chicks'] == sunny_chicks
+    assert st_b['miniGames']['chicksTotal'] == sunny_chicks_total
+    assert st_b['miniGames']['tigers'] == sunny_tigers
+    assert st_b['miniGames']['tigersTotal'] == sunny_tigers_total
+    assert st_b['miniGames']['points'] == 680
+    assert st_b['miniGames']['plays'] == {'egg': 24, 'wheel': 18, 'slot': 7}
+    assert {h['id'] for h in st_b['miniGames']['history']} == {'chick-gold', 'chick-normal'}
+
+    # 场景 C：新设备本地 gacha 为空(total: 0)回写新砸出 1 只普通小鸡触发连环进位(24->25, 9->10, 3->4)
+    r_c = client.put('/api/v1/relax/gacha/state', headers=headers, json={'data': json.dumps({
+        'counts': {},
+        'history': [],
+        'pityR': 0,
+        'pitySr': 0,
+        'total': 0,
+        'prizes': {},
+        'prizeHistory': [],
+        'miniGames': {
+            'collection': {},
+            'chicks': {'chick-gold': 4},
+            'chicksTotal': {'chick-normal': 25, 'chick-silver': 10, 'chick-gold': 4},
+            'tigers': {},
+            'tigersTotal': {},
+            'points': 700,
+            'plays': {'egg': 25, 'wheel': 0, 'slot': 0},
+            'history': [{'id': 'chick-gold', 'at': 7000, 'isCarry': True}],
+        },
+    })})
+    assert r_c.status_code == 200
+    st_c = json.loads(client.get('/api/v1/relax/gacha/state', headers=headers).json()['data'])
+    assert st_c['total'] == 184
+    assert st_c['counts']['tiny-dino'] == 10
+    assert st_c['counts']['orange-cat'] == 174
+    assert st_c['prizes']['p-kao-yu'] == 1
+    assert st_c['miniGames']['chicks'] == {'chick-gold': 4}
+    assert st_c['miniGames']['chicksTotal'] == {'chick-normal': 25, 'chick-silver': 10, 'chick-gold': 4}
+    assert st_c['miniGames']['tigers'] == sunny_tigers
+    assert st_c['miniGames']['tigersTotal'] == sunny_tigers_total
+    assert st_c['miniGames']['points'] == 700
+    assert st_c['miniGames']['plays'] == {'egg': 25, 'wheel': 18, 'slot': 7}
+
+    # 场景 D1：动物抽卡页点击清空重置 reset: true -> 抽卡归 0，小鸡与小老虎云存档依然完整保留
+    r_d1 = client.put('/api/v1/relax/gacha/state', headers=headers, json={
+        'reset': True,
+        'data': json.dumps({
+            'counts': {}, 'history': [], 'pityR': 0, 'pitySr': 0, 'total': 0, 'prizes': {}, 'prizeHistory': [],
+        }),
+    })
+    assert r_d1.status_code == 200
+    st_d1 = json.loads(client.get('/api/v1/relax/gacha/state', headers=headers).json()['data'])
+    assert st_d1['total'] == 0 and st_d1['counts'] == {} and st_d1['prizes'] == {}
+    assert st_d1['miniGames']['chicks'] == {'chick-gold': 4}
+    assert st_d1['miniGames']['chicksTotal'] == {'chick-normal': 25, 'chick-silver': 10, 'chick-gold': 4}
+    assert st_d1['miniGames']['tigers'] == sunny_tigers
+    assert st_d1['miniGames']['tigersTotal'] == sunny_tigers_total
+
+    # 场景 D2：旧式全空 payload（不带 reset 字段与 miniGames）-> 抽卡仍可清空，小鸡与小老虎依旧保留
+    client.put('/api/v1/relax/gacha/state', headers=headers, json={'data': json.dumps({
+        'counts': {'tiny-dino': 2}, 'total': 2, 'prizes': {},
+    })})
+    r_d2 = client.put('/api/v1/relax/gacha/state', headers=headers, json={'data': json.dumps({
+        'counts': {}, 'history': [], 'pityR': 0, 'pitySr': 0, 'total': 0, 'prizes': {}, 'prizeHistory': [],
+    })})
+    assert r_d2.status_code == 200
+    st_d2 = json.loads(client.get('/api/v1/relax/gacha/state', headers=headers).json()['data'])
+    assert st_d2['total'] == 0 and st_d2['counts'] == {} and st_d2['prizes'] == {}
+    assert st_d2['miniGames']['chicks'] == {'chick-gold': 4}
+    assert st_d2['miniGames']['chicksTotal'] == {'chick-normal': 25, 'chick-silver': 10, 'chick-gold': 4}
+    assert st_d2['miniGames']['tigers'] == sunny_tigers
+    assert st_d2['miniGames']['tigersTotal'] == sunny_tigers_total
+
+
+
 

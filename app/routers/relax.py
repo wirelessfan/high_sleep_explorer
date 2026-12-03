@@ -405,6 +405,7 @@ STATE_MAX_CHARS = 200_000  # 存档上限，超限拒绝，防意外大包
 
 class StatePut(BaseModel):
     data: str = Field(min_length=2, max_length=STATE_MAX_CHARS)
+    reset: bool = False
 
 
 class LedgerEntry(BaseModel):
@@ -498,12 +499,133 @@ def _reconcile_state_with_ledger(data_str: str | None, summary: dict[str, dict])
     return json.dumps(parsed, ensure_ascii=False)
 
 
-def _merge_gacha_state(existing_str: str | None, incoming_str: str) -> str:
+_MINI_CARRY = 5
+_CHICK_CARRY_IDS = ("chick-normal", "chick-silver")
+_CHICK_KEEP_IDS = ("chick-gold",)
+_TIGER_CARRY_IDS = ("tiger-normal", "tiger-silver")
+_TIGER_KEEP_IDS = ("tiger-bronze", "tiger-gold")
+
+
+def _safe_nonneg_int(val: object) -> int:
+    try:
+        return max(0, int(val or 0))
+    except (TypeError, ValueError):
+        return 0
+
+
+def _merge_mini_games(old_mg: dict | None, new_mg: dict | None) -> dict | None:
+    """小游戏（小鸡/小老虎/贴纸/开心积分）服务端单调合并：只增不减，严防旧端缓存或空存档清零。"""
+    old_ok = isinstance(old_mg, dict) and bool(old_mg)
+    new_ok = isinstance(new_mg, dict) and bool(new_mg)
+    if not old_ok and not new_ok:
+        return None
+
+    a = old_mg if isinstance(old_mg, dict) else {}
+    b = new_mg if isinstance(new_mg, dict) else {}
+
+    def _merge_totals(total_key: str, bag_key: str) -> dict[str, int]:
+        out: dict[str, int] = {}
+        for src in (a.get(total_key), a.get(bag_key), b.get(total_key), b.get(bag_key)):
+            if not isinstance(src, dict):
+                continue
+            for k, v in src.items():
+                n = _safe_nonneg_int(v)
+                if n > out.get(k, 0):
+                    out[k] = n
+        return out
+
+    def _reconcile_bag(
+        totals: dict[str, int],
+        carry_ids: tuple[str, ...],
+        keep_ids: tuple[str, ...],
+    ) -> dict[str, int]:
+        bag: dict[str, int] = {}
+        for k, total in totals.items():
+            if total <= 0:
+                continue
+            if k in carry_ids:
+                rem = total % _MINI_CARRY
+                if rem > 0:
+                    bag[k] = rem
+            elif k in keep_ids or total > 0:
+                bag[k] = total
+        return bag
+
+    chicks_total = _merge_totals("chicksTotal", "chicks")
+    tigers_total = _merge_totals("tigersTotal", "tigers")
+    chicks = _reconcile_bag(chicks_total, _CHICK_CARRY_IDS, _CHICK_KEEP_IDS)
+    tigers = _reconcile_bag(tigers_total, _TIGER_CARRY_IDS, _TIGER_KEEP_IDS)
+
+    collection: dict[str, int] = {}
+    for src in (a.get("collection"), b.get("collection")):
+        if not isinstance(src, dict):
+            continue
+        for k, v in src.items():
+            n = _safe_nonneg_int(v)
+            if n > collection.get(k, 0):
+                collection[k] = n
+
+    a_plays = a.get("plays") if isinstance(a.get("plays"), dict) else {}
+    b_plays = b.get("plays") if isinstance(b.get("plays"), dict) else {}
+    plays: dict[str, int] = {
+        k: max(_safe_nonneg_int(a_plays.get(k)), _safe_nonneg_int(b_plays.get(k)))
+        for k in ("egg", "wheel", "slot")
+    }
+    for k in set(a_plays) | set(b_plays):
+        if k not in plays:
+            v = max(_safe_nonneg_int(a_plays.get(k)), _safe_nonneg_int(b_plays.get(k)))
+            if v > 0:
+                plays[k] = v
+
+    points = max(_safe_nonneg_int(a.get("points")), _safe_nonneg_int(b.get("points")))
+
+    a_hist = a.get("history") if isinstance(a.get("history"), list) else []
+    b_hist = b.get("history") if isinstance(b.get("history"), list) else []
+    seen: set[tuple[object, int, bool]] = set()
+    history: list[dict] = []
+    for h in [*b_hist, *a_hist]:
+        if not isinstance(h, dict):
+            continue
+        key = (h.get("id"), _safe_nonneg_int(h.get("at")), bool(h.get("isCarry")))
+        if key in seen:
+            continue
+        seen.add(key)
+        history.append(h)
+    history.sort(key=lambda h: _safe_nonneg_int(h.get("at")), reverse=True)
+
+    return {
+        "collection": collection,
+        "chicks": chicks,
+        "chicksTotal": chicks_total,
+        "tigers": tigers,
+        "tigersTotal": tigers_total,
+        "points": points,
+        "plays": plays,
+        "history": history[:30],
+    }
+
+
+def _merge_gacha_state(
+    existing_str: str | None,
+    incoming_str: str,
+    *,
+    explicit_reset: bool = False,
+) -> str:
     """多设备并发写入保护：正常保存做单调合并（取 counts/prizes/total 较大值），防止旧端缓存覆盖掉另一端新中的奖。
 
-    显式清空（counts、prizes 全空且 total==0）保持原样放行。
+    显式重置（explicit_reset=True 或旧端不含 miniGames 的全空重置包）仅清空动物抽卡，miniGames 始终受单调保护保留。
     """
     if not existing_str:
+        try:
+            new = json.loads(incoming_str)
+        except ValueError:
+            return incoming_str
+        if not isinstance(new, dict):
+            return incoming_str
+        merged_mg = _merge_mini_games(None, new.get("miniGames"))
+        if merged_mg is not None and merged_mg != new.get("miniGames"):
+            new["miniGames"] = merged_mg
+            return json.dumps(new, ensure_ascii=False)
         return incoming_str
     try:
         old = json.loads(existing_str)
@@ -513,9 +635,24 @@ def _merge_gacha_state(existing_str: str | None, incoming_str: str) -> str:
     if not isinstance(old, dict) or not isinstance(new, dict):
         return incoming_str
 
-    # 显式重置请求（askReset）：允许清空存档
-    if int(new.get("total") or 0) == 0 and not new.get("counts") and not new.get("prizes"):
-        return incoming_str
+    is_gacha_reset = explicit_reset or (
+        _safe_nonneg_int(new.get("total")) == 0
+        and not new.get("counts")
+        and not new.get("prizes")
+        and not new.get("miniGames")
+    )
+    merged_mg = _merge_mini_games(old.get("miniGames"), new.get("miniGames"))
+
+    # 显式重置请求（askReset）：允许清空动物抽卡存档，但小游戏云存档（小鸡/小老虎）绝不清空
+    if is_gacha_reset:
+        merged = dict(new)
+        if merged_mg is not None:
+            merged["miniGames"] = merged_mg
+        else:
+            merged.pop("miniGames", None)
+        if merged == new:
+            return incoming_str
+        return json.dumps(merged, ensure_ascii=False)
 
     merged = dict(new)
     changed = False
@@ -524,33 +661,45 @@ def _merge_gacha_state(existing_str: str | None, incoming_str: str) -> str:
         old_map = old.get(field) if isinstance(old.get(field), dict) else {}
         new_map = dict(new.get(field)) if isinstance(new.get(field), dict) else {}
         for k, v in old_map.items():
-            ov = int(v or 0)
-            nv = int(new_map.get(k) or 0)
+            ov = _safe_nonneg_int(v)
+            nv = _safe_nonneg_int(new_map.get(k))
             if ov > nv:
                 new_map[k] = ov
                 changed = True
         if new_map or field in merged:
             merged[field] = new_map
 
-    old_total = int(old.get("total") or 0)
-    new_total = int(new.get("total") or 0)
+    old_total = _safe_nonneg_int(old.get("total"))
+    new_total = _safe_nonneg_int(new.get("total"))
     if old_total > new_total:
         merged["total"] = old_total
+        for pity_field in ("pityR", "pitySr"):
+            if pity_field in old and isinstance(old.get(pity_field), int):
+                merged[pity_field] = old[pity_field]
         changed = True
 
-    old_ph = old.get("prizeHistory") if isinstance(old.get("prizeHistory"), list) else []
-    new_ph = new.get("prizeHistory") if isinstance(new.get("prizeHistory"), list) else []
-    if old_ph:
-        seen = {(h.get("id"), h.get("at")) for h in new_ph if isinstance(h, dict)}
-        extras = [h for h in old_ph if isinstance(h, dict) and (h.get("id"), h.get("at")) not in seen]
-        if extras:
-            combined = sorted(
-                [h for h in new_ph if isinstance(h, dict)] + extras,
-                key=lambda h: int(h.get("at") or 0),
-                reverse=True,
-            )[:30]
-            merged["prizeHistory"] = combined
+    for hist_field in ("history", "prizeHistory"):
+        old_hist = old.get(hist_field) if isinstance(old.get(hist_field), list) else []
+        new_hist = new.get(hist_field) if isinstance(new.get(hist_field), list) else []
+        if old_hist:
+            seen = {(h.get("id"), h.get("at")) for h in new_hist if isinstance(h, dict)}
+            extras = [h for h in old_hist if isinstance(h, dict) and (h.get("id"), h.get("at")) not in seen]
+            if extras:
+                combined = sorted(
+                    [h for h in new_hist if isinstance(h, dict)] + extras,
+                    key=lambda h: _safe_nonneg_int(h.get("at")),
+                    reverse=True,
+                )[:30]
+                merged[hist_field] = combined
+                changed = True
+
+    if merged_mg is not None:
+        if merged_mg != new.get("miniGames"):
+            merged["miniGames"] = merged_mg
             changed = True
+    elif "miniGames" in merged:
+        merged.pop("miniGames", None)
+        changed = True
 
     if not changed:
         return incoming_str
@@ -578,14 +727,23 @@ def put_gacha_state(body: StatePut, user: sqlite3.Row = Depends(current_user)):
         raise HTTPException(status_code=422, detail="存档不是合法 JSON")
     if not isinstance(parsed, dict):
         raise HTTPException(status_code=422, detail="存档格式不对")
-    is_reset = int(parsed.get("total") or 0) == 0 and not parsed.get("counts") and not parsed.get("prizes")
+    is_gacha_reset = body.reset or (
+        _safe_nonneg_int(parsed.get("total")) == 0
+        and not parsed.get("counts")
+        and not parsed.get("prizes")
+        and not parsed.get("miniGames")
+    )
     with db.tx() as conn:
         old_row = conn.execute(
             "SELECT data FROM relax_gacha_state WHERE user_id=?",
             (user["id"],),
         ).fetchone()
-        to_save = body.data if is_reset else _merge_gacha_state(old_row["data"] if old_row else None, body.data)
-        if not is_reset:
+        to_save = _merge_gacha_state(
+            old_row["data"] if old_row else None,
+            body.data,
+            explicit_reset=body.reset,
+        )
+        if not is_gacha_reset:
             to_save = _reconcile_state_with_ledger(to_save, _ledger_summary(conn, user["id"])) or to_save
         conn.execute(
             "INSERT INTO relax_gacha_state(user_id, data, updated_at) VALUES(?,?,?) "

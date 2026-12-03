@@ -188,8 +188,11 @@ export const consumePrizeQuota = (key) =>
 /** 首次点开物理实验板块：领取 20 次抽奖（幂等，每账号一次）。 */
 export const claimLabBonus = () => request('/relax/lab-bonus', { method: 'POST' });
 export const getGachaState = () => request('/relax/gacha/state');
-export const putGachaState = (data) =>
-  request('/relax/gacha/state', { method: 'PUT', body: { data } });
+export const putGachaState = (data, opts = {}) =>
+  request('/relax/gacha/state', {
+    method: 'PUT',
+    body: opts?.reset ? { data, reset: true } : { data },
+  });
 export const postPrizeLedger = (entries) =>
   request('/relax/ledger', { method: 'POST', body: { entries } });
 export const getMyLedger = () => request('/relax/ledger');

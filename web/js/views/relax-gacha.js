@@ -812,14 +812,15 @@ export async function renderRelaxGacha(view) {
         try { localStorage.removeItem(stateKey(who)); } catch { /* 忽略 */ }
         state = freshState();
         if (keptMiniGames) state.miniGames = keptMiniGames;
-        saveAndSync();          // 同步清空服务端抽卡存档，同时保留小游戏云存档
+        saveState(who, state);
+        try { api.putGachaState(JSON.stringify(state), { reset: true }).catch(() => {}); } catch { /* 忽略 */ }
         paint();
         toast('已清空，从零开始收集');
       },
     });
     const cancelBtn = el('button', { class: 'btn ghost', text: '再想想', onclick: () => dismiss() });
     const content = el('div', {}, [
-      el('div', { class: 'hint', style: 'line-height:1.8', text: '图鉴、抽卡次数、保底在本机与服务端存档都会清零（家庭台账的历史记录保留），无法恢复。确定吗？' }),
+      el('div', { class: 'hint', style: 'line-height:1.8', text: '动物图鉴、抽卡次数、保底在本机与服务端存档都会清零（小鸡/小老虎收藏与家庭台账会保留），无法恢复。确定吗？' }),
       el('div', { class: 'row', style: 'gap:9px;margin-top:14px' }, [confirmBtn, cancelBtn]),
     ]);
     dismiss = openSheet(content, { title: '清空抽卡记录' }).close;
