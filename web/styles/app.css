@@ -1196,6 +1196,29 @@ a{color:inherit;text-decoration:none}
 .mg-chick-item-name { font-size: 10.5px; font-weight: 800; color: #92400e; margin-top: 3px; }
 .mg-chick-item.locked .mg-chick-item-name { color: var(--ink-3); }
 .mg-chick-item-count { font-size: 10px; color: var(--ink-3); margin-top: 1px; }
+.mg-chick-item-count.carry-done { color: #b45309; font-weight: 700; }
+.mg-chick-item-sub {
+  font-size: 9.5px; color: #b45309; opacity: .88;
+  margin-top: 2px; line-height: 1.35; word-break: break-word;
+}
+.mg-hist-list { margin-top: 8px; }
+.mg-hist-row {
+  display: flex; align-items: center; gap: 7px; padding: 6px 0;
+  border-top: 1px solid var(--line-2); font-size: 11.5px; color: var(--ink-2);
+  min-width: 0;
+}
+.mg-hist-row:first-child { border-top: 0; padding-top: 2px; }
+.mg-hist-emoji { font-size: 17px; line-height: 1; flex: 0 0 auto; }
+.mg-hist-text {
+  flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-weight: 600;
+}
+.mg-hist-carry {
+  flex: 0 0 auto; padding: 1px 6px; border-radius: 999px;
+  font-size: 9.5px; font-weight: 800;
+  background: #fff7ed; color: #c2410c; border: 1px solid #fed7aa;
+}
+.mg-hist-time { flex: 0 0 auto; margin-left: auto; font-size: 10px; color: var(--ink-3); }
 @keyframes mgShake {
   0%, 100% { transform: rotate(0) translateY(0); }
   25% { transform: rotate(-9deg) translateY(-3px); }

@@ -83,7 +83,7 @@ function stateKey(who) {
 
 function normalize(raw) {
   if (!raw || typeof raw !== 'object') return freshState();
-  return {
+  const out = {
     counts: raw.counts && typeof raw.counts === 'object' ? raw.counts : {},
     history: Array.isArray(raw.history) ? raw.history.slice(0, HISTORY_LIMIT) : [],
     pityR: Number.isInteger(raw.pityR) && raw.pityR >= 0 ? raw.pityR : 0,
@@ -92,6 +92,10 @@ function normalize(raw) {
     prizes: raw.prizes && typeof raw.prizes === 'object' ? raw.prizes : {},
     prizeHistory: Array.isArray(raw.prizeHistory) ? raw.prizeHistory.slice(0, HISTORY_LIMIT) : [],
   };
+  if (raw.miniGames && typeof raw.miniGames === 'object') {
+    out.miniGames = raw.miniGames;
+  }
+  return out;
 }
 
 function loadState(who) {
@@ -187,25 +191,66 @@ export function pickPhysicalPrize() {
   return rollPrize(1);
 }
 
+let lastAwardAt = 0;
+let awardSyncChain = Promise.resolve();
+
 export function awardPhysicalPrize(who, prize) {
   if (!prize) return null;
   const state = loadState(who);
   prize = downgradeIfCapped(prize, state);
   if (!prize) return null;
-  const at = Date.now();
+  const now = Date.now();
+  const at = now > lastAwardAt ? now : lastAwardAt + 1;
+  lastAwardAt = at;
   const first = !state.prizes[prize.id];
-  state.prizes[prize.id] = (state.prizes[prize.id] || 0) + 1;
-  state.prizeHistory.unshift({
+  const entry = {
     id: prize.id, name: prize.name, emoji: prize.emoji,
     rarity: prize.rarity, category: prize.category || '', image: prize.image || '', isNew: first, at,
-  });
+  };
+  state.prizes[prize.id] = (state.prizes[prize.id] || 0) + 1;
+  state.prizeHistory.unshift(entry);
   state.prizeHistory = state.prizeHistory.slice(0, HISTORY_LIMIT);
-  try { localStorage.setItem(stateKey(who), JSON.stringify(state)); } catch { /* 隐私模式忽略 */ }
-  // 服务端回写：存档快照 + 台账（client_key 用奖品 id + 时间戳，天然幂等）。
+  saveState(who, state);
+
+  // 实体券立即入账服务端台账；抽卡档改为先读远端再安全合并，避免空本机档覆盖跨设备抽卡记录。
+  let ledgerReq = null;
   try {
-    api.putGachaState(JSON.stringify(state)).catch(() => {});
-    api.postPrizeLedger([{ prize_id: prize.id, client_key: `p:${prize.id}:${at}` }]).catch(() => {});
-  } catch { /* 离线忽略，本机记录仍在 */ }
+    ledgerReq = api.postPrizeLedger([{ prize_id: prize.id, client_key: `p:${prize.id}:${at}` }]);
+  } catch { /* 离线忽略 */ }
+
+  awardSyncChain = awardSyncChain.then(async () => {
+    if (ledgerReq) {
+      try {
+        await ledgerReq;
+      } catch { /* 离线忽略 */ }
+    }
+    try {
+      const remote = await api.getGachaState();
+      if (remote?.data) {
+        const merged = normalize(JSON.parse(remote.data));
+        const alreadyRecorded = merged.prizeHistory.some((h) => h && h.at === at);
+        if (!alreadyRecorded) {
+          const hadBefore = Number(merged.prizes[prize.id]) || 0;
+          merged.prizes[prize.id] = hadBefore + 1;
+          merged.prizeHistory.unshift({ ...entry, isNew: hadBefore === 0 });
+          merged.prizeHistory = merged.prizeHistory
+            .sort((a, b) => (Number(b?.at) || 0) - (Number(a?.at) || 0))
+            .slice(0, HISTORY_LIMIT);
+        }
+        await api.putGachaState(JSON.stringify(merged));
+        saveState(who, merged);
+      } else {
+        const latestLocal = loadState(who);
+        const hasData = latestLocal.total > 0
+          || Object.keys(latestLocal.counts).length > 0
+          || Object.keys(latestLocal.prizes).length > 0;
+        if (hasData) {
+          await api.putGachaState(JSON.stringify(latestLocal));
+        }
+      }
+    } catch { /* 离线忽略，本机记录仍在 */ }
+  });
+
   return { ...prize, isNew: first, at };
 }
 
@@ -224,6 +269,7 @@ function draw(state, count, prizeRate = PRIZE_DROP_RATE, mult = 1) {
     state.pitySr = RARITY_ORDER[rarity] >= 2 ? 0 : state.pitySr + 1;
     const at = Date.now() + i;
     results.push({ ...card, isNew, at });
+    state.history.unshift({ id: card.id, name: card.name, emoji: card.emoji, rarity: card.rarity, isNew, at });
 
     // 实体券：独立判定，与动物卡的稀有度/保底互不影响
     const prize = downgradeIfCapped(rollPrize(prizeRate), state);
@@ -762,9 +808,11 @@ export async function renderRelaxGacha(view) {
       class: 'btn warn', text: '确认清空',
       onclick: () => {
         dismiss();
+        const keptMiniGames = state.miniGames && typeof state.miniGames === 'object' ? state.miniGames : undefined;
         try { localStorage.removeItem(stateKey(who)); } catch { /* 忽略 */ }
         state = freshState();
-        saveAndSync();          // 同步清空服务端存档，避免下次抽奖把空档回写覆盖备份
+        if (keptMiniGames) state.miniGames = keptMiniGames;
+        saveAndSync();          // 同步清空服务端抽卡存档，同时保留小游戏云存档
         paint();
         toast('已清空，从零开始收集');
       },

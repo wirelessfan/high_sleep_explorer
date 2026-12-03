@@ -9,6 +9,7 @@ import { loadQuota, useQuota, quotaPanel } from './daily-quota.js';
 
 const STORAGE_PREFIX = 'learn.mini-games.v1.';
 const RARITY_WEIGHT = { N: 70, R: 28, SR: 2 };
+const HISTORY_LIMIT = 50;
 
 /* 扑克牌对决：只比较牌型，不涉及金钱；游戏积分只存在本机，不加学习积分。 */
 const POKER_VALUES = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14];
@@ -45,23 +46,45 @@ const WHEEL_LAYOUT = [
 
 function freshState() {
   return {
-    collection: {}, chicks: {}, tigers: {}, points: 0,
-    plays: { egg: 0, wheel: 0, slot: 0 }, history: [],
+    collection: {}, chicks: {}, chicksTotal: {}, tigers: {}, tigersTotal: {},
+    points: 0, plays: { egg: 0, wheel: 0, slot: 0 }, history: [],
+  };
+}
+
+function ensureTotals(bag, totalBag, tiers) {
+  const out = {};
+  if (totalBag && typeof totalBag === 'object') {
+    for (const [k, v] of Object.entries(totalBag)) {
+      const n = Number(v) || 0;
+      if (n > 0) out[k] = n;
+    }
+  }
+  for (const t of tiers) {
+    const cur = Number(bag?.[t.id]) || 0;
+    if (cur > (out[t.id] || 0)) out[t.id] = cur;
+  }
+  return out;
+}
+
+function normalizeState(raw) {
+  if (!raw || typeof raw !== 'object') return freshState();
+  const chicks = raw.chicks && typeof raw.chicks === 'object' ? { ...raw.chicks } : {};
+  const tigers = raw.tigers && typeof raw.tigers === 'object' ? { ...raw.tigers } : {};
+  return {
+    collection: raw.collection && typeof raw.collection === 'object' ? { ...raw.collection } : {},
+    chicks,
+    chicksTotal: ensureTotals(chicks, raw.chicksTotal, CHICKS),
+    tigers,
+    tigersTotal: ensureTotals(tigers, raw.tigersTotal, TIGERS),
+    points: Number(raw.points) || 0,
+    plays: Object.assign(freshState().plays, raw.plays && typeof raw.plays === 'object' ? raw.plays : {}),
+    history: Array.isArray(raw.history) ? raw.history.slice(0, HISTORY_LIMIT) : [],
   };
 }
 
 function loadState(who) {
   try {
-    const raw = JSON.parse(localStorage.getItem(STORAGE_PREFIX + who) || 'null');
-    if (!raw || typeof raw !== 'object') return freshState();
-    return {
-      collection: raw.collection && typeof raw.collection === 'object' ? raw.collection : {},
-      chicks: raw.chicks && typeof raw.chicks === 'object' ? raw.chicks : {},
-      tigers: raw.tigers && typeof raw.tigers === 'object' ? raw.tigers : {},
-      points: Number(raw.points) || 0,
-      plays: Object.assign(freshState().plays, raw.plays && typeof raw.plays === 'object' ? raw.plays : {}),
-      history: Array.isArray(raw.history) ? raw.history.slice(0, 30) : [],
-    };
+    return normalizeState(JSON.parse(localStorage.getItem(STORAGE_PREFIX + who) || 'null'));
   } catch {
     return freshState();
   }
@@ -69,6 +92,82 @@ function loadState(who) {
 
 function saveState(who, state) {
   try { localStorage.setItem(STORAGE_PREFIX + who, JSON.stringify(state)); } catch { /* 隐私模式忽略 */ }
+}
+
+function mergeCountMap(a, b) {
+  const out = {};
+  for (const src of [a, b]) {
+    if (!src || typeof src !== 'object') continue;
+    for (const [k, v] of Object.entries(src)) {
+      const n = Number(v) || 0;
+      if (n > (out[k] || 0)) out[k] = n;
+    }
+  }
+  return out;
+}
+
+function reconcileBagFromTotals(totalBag, tiers) {
+  const bag = {};
+  for (const t of tiers) {
+    const total = Number(totalBag[t.id]) || 0;
+    if (t.tier === 'normal' || t.tier === 'silver') {
+      const rem = total % TIER_CARRY;
+      if (rem > 0) bag[t.id] = rem;
+    } else if (total > 0) {
+      bag[t.id] = total;
+    }
+  }
+  return bag;
+}
+
+function mergeMiniGames(a, b) {
+  const sa = normalizeState(a);
+  const sb = normalizeState(b);
+  const chicksTotal = ensureTotals(
+    mergeCountMap(sa.chicks, sb.chicks),
+    mergeCountMap(sa.chicksTotal, sb.chicksTotal),
+    CHICKS,
+  );
+  const tigersTotal = ensureTotals(
+    mergeCountMap(sa.tigers, sb.tigers),
+    mergeCountMap(sa.tigersTotal, sb.tigersTotal),
+    TIGERS,
+  );
+  const seen = new Set();
+  const history = [];
+  for (const h of [...sa.history, ...sb.history]) {
+    if (!h || typeof h !== 'object') continue;
+    const key = `${h.id || ''}|${h.at || 0}|${h.isCarry ? 1 : 0}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    history.push(h);
+  }
+  history.sort((x, y) => (Number(y.at) || 0) - (Number(x.at) || 0));
+  return {
+    collection: mergeCountMap(sa.collection, sb.collection),
+    chicks: reconcileBagFromTotals(chicksTotal, CHICKS),
+    chicksTotal,
+    tigers: reconcileBagFromTotals(tigersTotal, TIGERS),
+    tigersTotal,
+    points: Math.max(Number(sa.points) || 0, Number(sb.points) || 0),
+    plays: {
+      egg: Math.max(Number(sa.plays.egg) || 0, Number(sb.plays.egg) || 0),
+      wheel: Math.max(Number(sa.plays.wheel) || 0, Number(sb.plays.wheel) || 0),
+      slot: Math.max(Number(sa.plays.slot) || 0, Number(sb.plays.slot) || 0),
+    },
+    history: history.slice(0, HISTORY_LIMIT),
+  };
+}
+
+function hasAnyProgress(state) {
+  return (state.points || 0) > 0
+    || (state.plays?.egg || 0) > 0
+    || (state.plays?.wheel || 0) > 0
+    || (state.plays?.slot || 0) > 0
+    || Object.keys(state.collection || {}).length > 0
+    || Object.keys(state.chicksTotal || {}).length > 0
+    || Object.keys(state.tigersTotal || {}).length > 0
+    || (state.history?.length || 0) > 0;
 }
 
 function pickReward(boost = false, srWeight = RARITY_WEIGHT.SR) {
@@ -156,8 +255,84 @@ export async function renderMiniGames(view) {
   const goldRate = effectivePrizeRate(bonus);  // 金色小鸡 = 实体券级大奖概率
   let quota = await loadQuota();
   let current = 'egg';
+  let turning = false;
   let timers = [];
   let intervals = [];
+  let syncChain = Promise.resolve();
+  let syncTimer = null;
+  let lastHistoryAt = 0;
+
+  function nextAt() {
+    const now = Date.now();
+    lastHistoryAt = now > lastHistoryAt ? now : lastHistoryAt + 1;
+    return lastHistoryAt;
+  }
+
+  function flushCloudSync() {
+    if (syncTimer) {
+      clearTimeout(syncTimer);
+      syncTimer = null;
+    }
+    syncChain = syncChain.then(async () => {
+      try {
+        const remote = await api.getGachaState();
+        let doc = null;
+        if (remote?.data) {
+          try { doc = JSON.parse(remote.data); } catch { doc = null; }
+        }
+        if (!doc || typeof doc !== 'object') {
+          doc = { counts: {}, history: [], pityR: 0, pitySr: 0, total: 0, prizes: {}, prizeHistory: [] };
+        }
+        const liveSnapshot = normalizeState(state);
+        const mergedMini = doc.miniGames && typeof doc.miniGames === 'object'
+          ? mergeMiniGames(liveSnapshot, doc.miniGames)
+          : liveSnapshot;
+        doc.miniGames = mergedMini;
+        await api.putGachaState(JSON.stringify(doc));
+        state = mergeMiniGames(state, mergedMini);
+        saveState(who, state);
+      } catch { /* 离线忽略，本机记录仍在 */ }
+    });
+  }
+
+  function scheduleCloudSync() {
+    if (syncTimer) clearTimeout(syncTimer);
+    syncTimer = setTimeout(() => { flushCloudSync(); }, 120);
+  }
+
+  function persistState() {
+    saveState(who, state);
+    scheduleCloudSync();
+  }
+
+  function pullCloudState() {
+    syncChain = syncChain.then(async () => {
+      try {
+        const remote = await api.getGachaState();
+        if (remote?.data) {
+          const doc = JSON.parse(remote.data);
+          if (doc && typeof doc === 'object' && doc.miniGames && typeof doc.miniGames === 'object') {
+            const remoteMini = normalizeState(doc.miniGames);
+            const merged = mergeMiniGames(state, remoteMini);
+            const changed = JSON.stringify(merged) !== JSON.stringify(state);
+            const remoteBehind = JSON.stringify(merged) !== JSON.stringify(remoteMini);
+            state = merged;
+            saveState(who, state);
+            if (changed && !turning && view.isConnected) {
+              paint(current);
+            }
+            if (remoteBehind) {
+              scheduleCloudSync();
+            }
+            return;
+          }
+        }
+        if (hasAnyProgress(state)) {
+          scheduleCloudSync();
+        }
+      } catch { /* 离线或未登录：继续用本机存档 */ }
+    });
+  }
 
   /** 玩一次前先消耗额度；失败返回 false 并刷新页面提示。 */
   async function takeTurn() {
@@ -176,15 +351,19 @@ export async function renderMiniGames(view) {
     intervals.forEach(clearInterval);
     timers = [];
     intervals = [];
+    turning = false;
   }
   function later(fn, ms) { const id = setTimeout(fn, ms); timers.push(id); return id; }
 
   function reward(card, game) {
     state.collection[card.id] = (state.collection[card.id] || 0) + 1;
     if (game) state.plays[game] = (state.plays[game] || 0) + 1;
-    state.history.unshift({ id: card.id, name: card.name, emoji: card.emoji, rarity: card.rarity, at: Date.now() });
-    state.history = state.history.slice(0, 30);
-    saveState(who, state);
+    state.history.unshift({
+      id: card.id, name: card.name, emoji: card.emoji, rarity: card.rarity,
+      game: game || 'sticker', at: nextAt(),
+    });
+    state.history = state.history.slice(0, HISTORY_LIMIT);
+    persistState();
   }
 
   /** 小鸡 / 小老虎同款概率；转盘可覆盖为更低的金/银命中率。 */
@@ -196,11 +375,16 @@ export async function renderMiniGames(view) {
   }
 
   /** 通用 5 进制进位；返回最终档位、进位步骤、金色出现次数。 */
-  function rewardTier(collectionKey, tiers, picked, game) {
+  function rewardTier(collectionKey, totalKey, tiers, picked, game) {
     const bag = state[collectionKey];
+    const totalBag = state[totalKey];
     bag[picked.id] = (bag[picked.id] || 0) + 1;
+    totalBag[picked.id] = (totalBag[picked.id] || 0) + 1;
     state.plays[game] = (state.plays[game] || 0) + 1;
-    state.history.unshift({ id: picked.id, name: picked.name, emoji: picked.emoji, rarity: picked.rarity, at: Date.now() });
+    state.history.unshift({
+      id: picked.id, name: picked.name, emoji: picked.emoji, rarity: picked.rarity,
+      game, at: nextAt(),
+    });
 
     const gold = tiers.find((t) => t.tier === 'gold');
     const silver = tiers.find((t) => t.tier === 'silver');
@@ -211,26 +395,36 @@ export async function renderMiniGames(view) {
     while ((bag[normal.id] || 0) >= TIER_CARRY) {
       bag[normal.id] -= TIER_CARRY;
       bag[silver.id] = (bag[silver.id] || 0) + 1;
+      totalBag[silver.id] = (totalBag[silver.id] || 0) + 1;
       steps.push(`${normal.emoji} ×${TIER_CARRY} → ${silver.emoji} ${silver.name}`);
-      state.history.unshift({ id: silver.id, name: silver.name, emoji: silver.emoji, rarity: silver.rarity, at: Date.now() });
+      state.history.unshift({
+        id: silver.id, name: silver.name, emoji: silver.emoji, rarity: silver.rarity,
+        game, isCarry: true, carryText: `${normal.name} ×${TIER_CARRY} 合成 ${silver.name}`,
+        at: nextAt(),
+      });
     }
     while ((bag[silver.id] || 0) >= TIER_CARRY) {
       bag[silver.id] -= TIER_CARRY;
       bag[gold.id] = (bag[gold.id] || 0) + 1;
+      totalBag[gold.id] = (totalBag[gold.id] || 0) + 1;
       steps.push(`${silver.emoji} ×${TIER_CARRY} → ${gold.emoji} ${gold.name}`);
-      state.history.unshift({ id: gold.id, name: gold.name, emoji: gold.emoji, rarity: gold.rarity, at: Date.now() });
+      state.history.unshift({
+        id: gold.id, name: gold.name, emoji: gold.emoji, rarity: gold.rarity,
+        game, isCarry: true, carryText: `${silver.name} ×${TIER_CARRY} 合成 ${gold.name}`,
+        at: nextAt(),
+      });
       golds += 1;
     }
 
-    state.history = state.history.slice(0, 30);
-    saveState(who, state);
+    state.history = state.history.slice(0, HISTORY_LIMIT);
+    persistState();
     return { base: picked, golds, steps, final: golds ? gold : (steps.length ? silver : picked) };
   }
 
   /** 小鸡/小老虎通用的开奖弹窗；金色每次出现都展示实体奖券。 */
   function showTierReward(got, prizes, { label = '小鸡', goldTitle = '🎉 金色小鸡！', againText = '再玩一次', extraText = '' } = {}) {
     let dismiss = () => {};
-    const againBtn = el('button', { class: 'btn', text: againText, onclick: () => { dismiss(); clearJobs(); paint(current); } });
+    const againBtn = el('button', { class: 'btn', text: againText, onclick: () => { dismiss(); } });
     const closeBtn = el('button', { class: 'btn ghost', text: '收好啦', onclick: () => dismiss() });
     const item = got.final;
     const gold = item.tier === 'gold';
@@ -297,31 +491,83 @@ export async function renderMiniGames(view) {
     ]);
   }
 
-  function tierPanel(collectionKey, tiers, heading) {
+  function tierPanel(collectionKey, totalKey, tiers, heading, { emptyLabel = '还没转到', carryNote = '' } = {}) {
     const bag = state[collectionKey];
+    const totalBag = state[totalKey];
     const owned = tiers.reduce((n, c) => n + (bag[c.id] || 0), 0);
-    const normal = tiers.find((t) => t.tier === 'normal');
-    const silver = tiers.find((t) => t.tier === 'silver');
-    const gold = tiers.find((t) => t.tier === 'gold');
+    const totalOwned = tiers.reduce((n, c) => n + (totalBag[c.id] || 0), 0);
+    const countLabel = totalOwned > owned
+      ? `当前持有 ${owned} 只 · 累计获得 ${totalOwned} 只`
+      : `当前持有 ${owned} 只`;
     return el('section', { class: 'panel', style: 'padding:13px;margin-top:10px' }, [
       el('div', { class: 'row-between' }, [
         el('div', { style: 'font-size:12.5px;font-weight:800', text: heading }),
-        el('span', { class: 'hint', text: `当前持有 ${owned} 只` }),
+        el('span', { class: 'hint', text: countLabel }),
       ]),
       el('div', { class: 'mg-chick-collection' }, tiers.map((c) => {
         const count = bag[c.id] || 0;
-        return el('div', { class: `mg-chick-item ${count ? '' : 'locked'} mg-chick-${c.tier}` }, [
-          el('div', { class: 'mg-chick-item-emoji', text: count ? c.emoji : '❔' }),
-          el('div', { class: 'mg-chick-item-name', text: count ? c.name : '还没转到' }),
-          el('div', { class: 'mg-chick-item-count', text: count ? `×${count}` : '—' }),
-        ]);
+        const total = Math.max(totalBag[c.id] || 0, count);
+        const unlocked = count > 0 || total > 0;
+        const children = [
+          el('div', { class: 'mg-chick-item-emoji', text: unlocked ? c.emoji : '❔' }),
+          el('div', { class: 'mg-chick-item-name', text: unlocked ? c.name : emptyLabel }),
+        ];
+        if (count > 0) {
+          children.push(el('div', { class: 'mg-chick-item-count', text: `当前 ×${count}` }));
+          if (total > count) {
+            children.push(el('div', { class: 'mg-chick-item-sub', text: `累计 ${total} 只（含已进位）` }));
+          }
+        } else if (total > 0) {
+          children.push(el('div', { class: 'mg-chick-item-count carry-done', text: '0（已进位）' }));
+          children.push(el('div', { class: 'mg-chick-item-sub', text: `累计已得 ${total} 只` }));
+        } else {
+          children.push(el('div', { class: 'mg-chick-item-count', text: '—' }));
+        }
+        return el('div', { class: `mg-chick-item ${unlocked ? '' : 'locked'} mg-chick-${c.tier}` }, children);
       })),
-      el('div', { style: 'font-size:10.5px;color:#a3928a;margin-top:9px;line-height:1.7',
-        text: `${TIER_CARRY} 进制进位：${normal.emoji} ×${TIER_CARRY} → ${silver.name}；${silver.emoji} ×${TIER_CARRY} → ${gold.name}。金色每次出现都附赠一张实体奖券。` }),
+      el('div', { style: 'font-size:10.5px;color:#a3928a;margin-top:9px;line-height:1.7', text: carryNote }),
     ]);
   }
-  const chickPanel = () => tierPanel('chicks', CHICKS, '🐥 小鸡收藏册');
-  const tigerPanel = () => tierPanel('tigers', TIGERS, '🐯 小老虎收藏册');
+  const chickPanel = () => tierPanel('chicks', 'chicksTotal', CHICKS, '🐥 小鸡收藏册', {
+    emptyLabel: '还没砸到',
+    carryNote: `${TIER_CARRY} 进制进位：${CHICKS[2].emoji} 普通 ×${TIER_CARRY} → ${CHICKS[1].name}；${CHICKS[1].emoji} 银色 ×${TIER_CARRY} → ${CHICKS[0].name}。金色每次出现都附赠一张实体奖券。`,
+  });
+  const tigerPanel = () => tierPanel('tigers', 'tigersTotal', TIGERS, '🐯 小老虎收藏册', {
+    emptyLabel: '还没转到',
+    carryNote: `进位规则：普通 ×${TIER_CARRY} → 银色，银色 ×${TIER_CARRY} → 金色（铜色为独立收藏档，不参与扣减进位）。金色每次出现都附赠一张实体奖券。`,
+  });
+
+  function recentHistoryPanel(game) {
+    const prefix = game === 'egg' ? 'chick-' : 'tiger-';
+    const rows = state.history
+      .filter((h) => h && (h.game === game || (!h.game && String(h.id || '').startsWith(prefix))))
+      .slice(0, 8);
+    const title = game === 'egg' ? '🥚 最近记录' : '🎡 最近记录';
+    const emptyText = game === 'egg'
+      ? '还没有砸蛋记录，挑一个金蛋砸开试试。'
+      : '还没有转盘记录，点 GO 或转动转盘试试。';
+
+    return el('section', { class: 'panel', style: 'padding:13px;margin-top:10px' }, [
+      el('div', { class: 'row-between' }, [
+        el('div', { style: 'font-size:12.5px;font-weight:800', text: title }),
+        el('span', { class: 'hint', text: '最近 8 条' }),
+      ]),
+      rows.length
+        ? el('div', { class: 'mg-hist-list' }, rows.map((h) => {
+            const time = new Date(h.at);
+            const label = Number.isNaN(time.getTime()) ? '' :
+              time.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
+            return el('div', { class: 'mg-hist-row' }, [
+              el('span', { class: 'mg-hist-emoji', text: h.emoji || '🐾' }),
+              h.isCarry ? el('span', { class: 'mg-hist-carry', text: '✨ 进位' }) : null,
+              el('span', { class: 'mg-hist-text', text: h.isCarry ? (h.carryText || h.name) : (h.name || '小伙伴') }),
+              !h.isCarry && h.rarity ? el('span', { class: `rg-rar rar-${h.rarity}`, text: h.rarity }) : null,
+              el('span', { class: 'mg-hist-time', text: label }),
+            ]);
+          }))
+        : el('div', { class: 'hint', style: 'margin-top:8px', text: emptyText }),
+    ]);
+  }
 
   function eggPanel() {
     const eggs = [];
@@ -338,26 +584,45 @@ export async function renderMiniGames(view) {
     }
 
     async function smash(egg) {
-      if (eggs.some((e) => e.classList.contains('busy'))) return;
-      if (!await takeTurn()) return;
+      if (turning || eggs.some((e) => e.classList.contains('busy'))) return;
+      turning = true;
       eggs.forEach((e) => e.classList.add('busy'));
+      let ok = false;
+      try {
+        ok = await takeTurn();
+      } catch (err) {
+        turning = false;
+        eggs.forEach((e) => e.classList.remove('busy'));
+        toast(err?.message || '网络开小差了，请稍后再试');
+        return;
+      }
+      if (!ok) {
+        turning = false;
+        eggs.forEach((e) => e.classList.remove('busy'));
+        return;
+      }
+
+      // 扣除额度后立即开奖与落盘，定时器仅负责动画展示，切 Tab 或离开页面绝不丢奖。
+      const got = rewardTier('chicks', 'chicksTotal', CHICKS, pickTier(CHICKS), 'egg');
+      const prizes = [];
+      for (let i = 0; i < got.golds; i++) {
+        const prize = awardPhysicalPrize(who, pickPhysicalPrize());
+        if (prize) prizes.push(prize);
+      }
+
       egg.classList.add('crack');
       later(() => {
-        const got = rewardTier('chicks', CHICKS, pickTier(CHICKS), 'egg');
         const face = egg.querySelector('.mg-egg-face');
         face.textContent = got.final.emoji;
         face.className = `mg-egg-face mg-chick-${got.final.tier}`;
         egg.classList.remove('crack');
         egg.classList.add('opened');
-        // 每次金色出现（直接砸出或进位得到）都伴随一次实体奖券抽奖。
-        const prizes = [];
-        for (let i = 0; i < got.golds; i++) {
-          const prize = awardPhysicalPrize(who, pickPhysicalPrize());
-          if (prize) prizes.push(prize);
-        }
-        showTierReward(got, prizes, { label: '小鸡', goldTitle: '🎉 金色小鸡！', againText: '再砸一次' });
-        later(() => paint('egg'), prizes.length ? 2200 : 1600);
-      }, 600);
+        later(() => {
+          turning = false;
+          paint('egg');
+          showTierReward(got, prizes, { label: '小鸡', goldTitle: '🎉 金色小鸡！', againText: '再砸一次' });
+        }, 450);
+      }, 550);
     }
 
     return el('section', { class: 'panel', style: 'padding:16px 15px;text-align:center' }, [
@@ -398,7 +663,12 @@ export async function renderMiniGames(view) {
       class: 'mg-wheel-center', text: 'GO', 'aria-label': '转动转盘',
       disabled: !quota || quota.remaining < 1,
     });
+    const spinBtn = el('button', {
+      class: 'btn full', style: 'margin-top:14px', text: '🎡 转动转盘',
+      disabled: !quota || quota.remaining < 1,
+    });
     goBtn.addEventListener('click', spin);
+    spinBtn.addEventListener('click', spin);
 
     const wheel = el('div', { class: 'mg-wheel' }, [
       el('div', { class: 'mg-pointer' }),
@@ -407,29 +677,51 @@ export async function renderMiniGames(view) {
     ]);
 
     async function spin() {
-      if (goBtn.disabled) return;
-      if (!await takeTurn()) return;
+      if (turning || goBtn.disabled || spinBtn.disabled) return;
+      turning = true;
       goBtn.disabled = true;
+      spinBtn.disabled = true;
+      let ok = false;
+      try {
+        ok = await takeTurn();
+      } catch (err) {
+        turning = false;
+        const locked = !quota || quota.remaining < 1;
+        goBtn.disabled = locked;
+        spinBtn.disabled = locked;
+        toast(err?.message || '网络开小差了，请稍后再试');
+        return;
+      }
+      if (!ok) {
+        turning = false;
+        const locked = !quota || quota.remaining < 1;
+        goBtn.disabled = locked;
+        spinBtn.disabled = locked;
+        return;
+      }
+
+      // 扣除额度后立即开奖与落盘，动画只负责展示，切 Tab 或离开页面绝不丢奖。
       const index = Math.floor(Math.random() * WHEEL_LAYOUT.length);
       const picked = TIGERS.find((t) => t.tier === WHEEL_LAYOUT[index]);
+      state.points = (state.points || 0) + (picked.score || 0);
+      const got = rewardTier('tigers', 'tigersTotal', TIGERS, picked, 'wheel');
+      const prizes = [];
+      for (let i = 0; i < got.golds; i++) {
+        const prize = awardPhysicalPrize(who, pickPhysicalPrize());
+        if (prize) prizes.push(prize);
+      }
+      const card = pickReward(picked.tier === 'gold', srWeight);
+      reward(card, null);  // 次数已由 rewardTier 计入，这里只收贴纸
+
       rotor.style.transform = `rotate(${360 * 8 - (index * step + step / 2)}deg)`;
       later(() => {
-        state.points = (state.points || 0) + (picked.score || 0);
-        const got = rewardTier('tigers', TIGERS, picked, 'wheel');
-        // 金色每次出现（直接转到或进位得到）都送一次实体奖券抽奖。
-        const prizes = [];
-        for (let i = 0; i < got.golds; i++) {
-          const prize = awardPhysicalPrize(who, pickPhysicalPrize());
-          if (prize) prizes.push(prize);
-        }
-        const card = pickReward(picked.tier === 'gold', srWeight);
-        reward(card, null);  // 次数已由 rewardTier 计入，这里只收贴纸
+        turning = false;
+        paint('wheel');
         showTierReward(got, prizes, {
           label: '小老虎', goldTitle: '🎉 金色小老虎！', againText: '再转一次',
           extraText: `⭐ 开心积分 +${picked.score}（当前 ${state.points}） · 🎁 动物贴纸：${card.emoji} ${card.name}`,
         });
-        later(() => paint('wheel'), prizes.length ? 2200 : 1600);
-      }, 3250);
+      }, 3400);
     }
 
     return el('section', { class: 'panel', style: 'padding:16px 15px;text-align:center' }, [
@@ -440,14 +732,11 @@ export async function renderMiniGames(view) {
       el('div', { style: 'font-size:11px;color:#a3928a;margin-top:4px', text: `已玩 ${state.plays.wheel || 0} 次 · 16 格穿插排列` }),
       el('div', { style: 'font-size:19px;font-weight:800;margin:14px 0 2px', text: '转到一只小老虎！' }),
       el('div', { style: 'font-size:11.5px;color:#b45309;font-weight:800', text: '普通 1 分 · 铜 2 分 · 银 5 分 · 金 20 分' }),
-      el('div', { style: 'font-size:11px;color:#a3928a;margin-top:3px', text: `🐯×${TIER_CARRY}→银色 · 银×${TIER_CARRY}→金色；金色还送实体奖券` }),
+      el('div', { style: 'font-size:11px;color:#a3928a;margin-top:3px', text: `🐯×${TIER_CARRY}→银色 · 银×${TIER_CARRY}→金色（铜不进位）；金色送实体奖券` }),
       wheel,
-      el('button', {
-        class: 'btn full', style: 'margin-top:14px', text: '🎡 转动转盘',
-        disabled: !quota || quota.remaining < 1, onclick: spin,
-      }),
+      spinBtn,
       el('div', { style: 'font-size:11px;color:#b6a498;margin-top:10px;line-height:1.7',
-        text: '16 格按份数穿插：普通 5、铜 5、银 4、金 2。每次按落点加开心积分（只存本机，不影响学习积分），并送一张动物贴纸；金色每次出现都送实体奖券。' }),
+        text: '16 格按份数穿插：普通 5、铜 5、银 4、金 2。每次按落点加开心积分（不影响学习积分），并送一张动物贴纸；金色每次出现都送实体奖券。' }),
     ]);
   }
 
@@ -467,7 +756,7 @@ export async function renderMiniGames(view) {
 
   function showPokerResult({ myCards, aiCards, myInfo, aiInfo, outcome, gained, card, prize, points }) {
     let dismiss = () => {};
-    const againBtn = el('button', { class: 'btn', text: '再来一局', onclick: () => { dismiss(); clearJobs(); paint('slot'); } });
+    const againBtn = el('button', { class: 'btn', text: '再来一局', onclick: () => { dismiss(); } });
     const closeBtn = el('button', { class: 'btn ghost', text: '收好啦', onclick: () => dismiss() });
     const win = outcome === 'win';
     const children = [
@@ -514,9 +803,44 @@ export async function renderMiniGames(view) {
       text: '每次开牌消耗 1 次今日额度；你和 AI 同时亮牌，豹子 > 同花顺 > 同花 > 顺子 > 对子 > 单个。三张同花色就是同花，同花色又连号是同花顺。赢到顺子及以上，开心积分大增并立即抽一张实体奖券。' });
 
     async function spin() {
-      if (spinBtn.disabled) return;
-      if (!await takeTurn()) return;
+      if (turning || spinBtn.disabled) return;
+      turning = true;
       spinBtn.disabled = true;
+      let ok = false;
+      try {
+        ok = await takeTurn();
+      } catch (err) {
+        turning = false;
+        spinBtn.disabled = !quota || quota.remaining < 1;
+        toast(err?.message || '网络开小差了，请稍后再试');
+        return;
+      }
+      if (!ok) {
+        turning = false;
+        spinBtn.disabled = !quota || quota.remaining < 1;
+        return;
+      }
+
+      // 扣除额度后立即发牌、结算并落盘，动画只负责展示，切 Tab 或离开页面绝不丢奖。
+      const hand = drawHand(6);
+      const myCards = hand.slice(0, 3);
+      const aiCards = hand.slice(3);
+      const myInfo = handInfo(myCards);
+      const aiInfo = handInfo(aiCards);
+      const cmp = compareHands(myInfo, aiInfo);
+      const outcome = cmp > 0 ? 'win' : (cmp < 0 ? 'lose' : 'draw');
+      let gained = 0;
+      let prize = null;
+      if (outcome === 'win') {
+        gained = HAND_POINTS[myInfo.category];
+        state.points = (state.points || 0) + gained;
+        // 顺子及以上（含同花、同花顺）/ 豹子赢：积分大增 + 直接实体抽奖（中性记录，不消耗额度）。
+        if (myInfo.category >= 2) prize = awardPhysicalPrize(who, pickPhysicalPrize());
+      }
+      state.plays.slot = (state.plays.slot || 0) + 1;
+      const card = pickReward(myInfo.category === 5, srWeight);
+      reward(card, null);
+
       const allReels = [...myReels, ...aiReels];
       allReels.forEach((r) => r.classList.add('spinning'));
       const localIntervals = allReels.map((r) => {
@@ -529,46 +853,26 @@ export async function renderMiniGames(view) {
         return id;
       });
 
-      // 两行同一时刻停牌，做到「同时开奖」。
+      // 两行同一时刻停牌，直接亮出已结算的手牌，做到「同时开奖」。
       [700, 1000, 1300].forEach((ms, i) => {
         later(() => {
-          [myReels[i], aiReels[i]].forEach((r) => {
+          [
+            [myReels[i], myCards[i]],
+            [aiReels[i], aiCards[i]],
+          ].forEach(([r, c]) => {
             clearInterval(localIntervals[allReels.indexOf(r)]);
             r.classList.remove('spinning');
+            r.textContent = c.label;
+            r.style.color = (c.suit === '♥' || c.suit === '♦') ? '#dc2626' : '';
           });
         }, ms);
       });
 
       later(() => {
-        // 一局共用一副牌：我 3 张 + AI 3 张，不会出现重复的牌。
-        const hand = drawHand(6);
-        const myCards = hand.slice(0, 3);
-        const aiCards = hand.slice(3);
-        [myReels, aiReels].forEach((reels, row) => {
-          const cards = row === 0 ? myCards : aiCards;
-          cards.forEach((c, i) => {
-            reels[i].textContent = c.label;
-            reels[i].style.color = (c.suit === '♥' || c.suit === '♦') ? '#dc2626' : '';
-          });
-        });
-        const myInfo = handInfo(myCards);
-        const aiInfo = handInfo(aiCards);
-        const cmp = compareHands(myInfo, aiInfo);
-        const outcome = cmp > 0 ? 'win' : (cmp < 0 ? 'lose' : 'draw');
-        let gained = 0;
-        let prize = null;
-        if (outcome === 'win') {
-          gained = HAND_POINTS[myInfo.category];
-          state.points = (state.points || 0) + gained;
-          // 顺子及以上（含同花、同花顺）/ 豹子赢：积分大增 + 直接实体抽奖（中性记录，不消耗额度）。
-          if (myInfo.category >= 2) prize = awardPhysicalPrize(who, pickPhysicalPrize());
-        }
-        state.plays.slot = (state.plays.slot || 0) + 1;
-        const card = pickReward(myInfo.category === 5, srWeight);
-        reward(card, null);
+        turning = false;
+        paint('slot');
         showPokerResult({ myCards, aiCards, myInfo, aiInfo, outcome, gained, card, prize, points: state.points });
-        later(() => paint('slot'), prize ? 2600 : 1800);
-      }, 1450);
+      }, 1700);
     }
     spinBtn.addEventListener('click', spin);
 
@@ -617,24 +921,33 @@ export async function renderMiniGames(view) {
       ].map((t) => el('button', {
         class: `mg-tab ${t.id === game ? 'active' : ''}`,
         text: t.text,
-        onclick: () => paint(t.id),
+        onclick: () => {
+          if (t.id === current && turning) return;
+          paint(t.id);
+        },
       })),
       el('button', { class: 'mg-tab link', text: '🐾 动物抽卡', onclick: () => { location.hash = '#/relax'; } }),
     ]));
 
     root.appendChild(game === 'egg' ? eggPanel() : game === 'wheel' ? wheelPanel() : slotPanel());
-    if (game === 'egg') root.appendChild(chickPanel());
-    if (game === 'wheel') root.appendChild(tigerPanel());
+    if (game === 'egg') {
+      root.appendChild(chickPanel());
+      root.appendChild(recentHistoryPanel('egg'));
+    }
+    if (game === 'wheel') {
+      root.appendChild(tigerPanel());
+      root.appendChild(recentHistoryPanel('wheel'));
+    }
     root.appendChild(collectedPanel());
 
     root.appendChild(el('section', { class: 'panel', style: 'padding:13px;margin-top:10px' }, [
       el('div', { style: 'font-size:12px;font-weight:800;margin-bottom:6px', text: '关于这里' }),
       el('div', { class: 'hint', style: 'line-height:1.8',
-        text: '这里的游戏只借用视觉和玩法：没有筹码、充值、提现、输赢金额，也不计入学习积分。收获的动物贴纸、小鸡/小老虎收藏册和「开心积分」只保存在当前浏览器。' }),
+        text: '这里的游戏只借用视觉和玩法：没有筹码、充值、提现、输赢金额，也不计入学习积分。收获的动物贴纸、小鸡/小老虎收藏册和「开心积分」会自动同步云端（同时保留在本机浏览器），换设备或清缓存也不易丢失。' }),
       el('div', { class: 'hint', style: 'line-height:1.8;margin-top:4px',
         text: '每次玩消耗 1 次抽奖额度，与动物抽卡共用；平日 10 次，疯狂星期六、周日和节假日 20 次，当日学习积分每 10 分再送 1 次。次数由服务端记录，清缓存不会重置。' }),
       el('div', { class: 'hint', style: 'line-height:1.8;margin-top:4px',
-        text: '砸金蛋出小鸡；幸运转盘 16 格穿插四档小老虎（普通 1 分 / 铜 2 分 / 银 5 分 / 金 20 分），5 普通→银、5 银→金；金色每次出现都附赠实体奖券。扑克对决和 AI 同时亮牌，按豹子 > 同花顺 > 同花 > 顺子 > 对子 > 单个比较（三张同花色即同花，同花色又连号是同花顺），顺子及以上赢时开心积分大增并立即抽实体奖券。开心积分只存本机；实体奖券记在「动物抽卡站」，真实奖品由爸爸妈妈决定兑现。' }),
+        text: '砸金蛋出小鸡（普通 ×5 → 银色，银色 ×5 → 金色）；幸运转盘 16 格穿插四档小老虎（普通 1 分 / 铜 2 分 / 银 5 分 / 金 20 分），普通 ×5 → 银色，银色 ×5 → 金色（铜色为独立收藏档，不参与扣减进位）；金色每次出现都附赠实体奖券。扑克对决和 AI 同时亮牌，按豹子 > 同花顺 > 同花 > 顺子 > 对子 > 单个比较（三张同花色即同花，同花色又连号是同花顺），顺子及以上赢时开心积分大增并立即抽实体奖券。实体奖券记在「动物抽卡站」，真实奖品由爸爸妈妈决定兑现。' }),
     ]));
 
     view.innerHTML = '';
@@ -642,5 +955,9 @@ export async function renderMiniGames(view) {
   }
 
   paint();
-  return clearJobs;
+  pullCloudState();
+  return () => {
+    clearJobs();
+    if (syncTimer) flushCloudSync();
+  };
 }
