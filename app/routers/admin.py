@@ -6,7 +6,8 @@ from __future__ import annotations
 
 import sqlite3
 import uuid
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, StrictInt
@@ -46,6 +47,18 @@ class StudentIn(BaseModel):
     nickname: str = Field(min_length=1,max_length=20)
     password: str = Field(min_length=8,max_length=128)
     legacy_user_id: str | None = Field(default=None,max_length=100)
+
+
+class AdminGiftIn(BaseModel):
+    """批量赠送：盲盒券 + 普通/实体奖抽奖次数，可全站或指定多选。"""
+
+    scope: Literal["all", "selected"]
+    user_ids: list[str] = Field(default_factory=list, max_length=500)
+    blindbox_tickets: int = Field(default=0, ge=0, le=1000)
+    regular: int = Field(default=0, ge=0, le=1000)
+    prize: int = Field(default=0, ge=0, le=1000)
+    days: int = Field(default=7, ge=1, le=90)
+    idempotency_key: str | None = Field(default=None, max_length=64)
 
 
 def _channel_admin_view(cfg: dict) -> dict:
@@ -194,6 +207,101 @@ def create_student(body: StudentIn, user: sqlite3.Row = Depends(require_admin)):
             return accounts.create_student(conn,body.username,body.nickname,body.password,user['id'],body.legacy_user_id)
         except ValueError as exc:
             raise HTTPException(status_code=400,detail=str(exc))
+
+
+@router.post("/gift")
+def bulk_gift(body: AdminGiftIn, admin: sqlite3.Row = Depends(require_admin)):
+    """批量赠送盲盒券与抽奖次数（全站正式账号或指定多选；访客/历史记录不参与全站）。"""
+    from app.routers import relax
+
+    if body.blindbox_tickets == 0 and body.regular == 0 and body.prize == 0:
+        raise HTTPException(status_code=400, detail="请至少填写一项赠送内容")
+
+    day = relax._today()
+    end_day = (date.fromisoformat(day) + timedelta(days=body.days - 1)).isoformat()
+    now = datetime.now().isoformat(timespec="seconds")
+
+    with db.tx() as conn:
+        if body.scope == "all":
+            rows = conn.execute("SELECT * FROM users").fetchall()
+            targets = [dict(r) for r in rows
+                       if not accounts.historical(r) and accounts.kind(r) != "guest"]
+            skipped: list[dict] = []
+        else:
+            wanted: list[str] = []
+            for uid in body.user_ids:
+                if uid and uid not in wanted:
+                    wanted.append(uid)
+            if not wanted:
+                raise HTTPException(status_code=400, detail="请选择要赠送的账号")
+            targets, skipped = [], []
+            for uid in wanted:
+                row = conn.execute("SELECT * FROM users WHERE id=?", (uid,)).fetchone()
+                if not row:
+                    skipped.append({"user_id": uid, "reason": "账号不存在"})
+                    continue
+                targets.append(dict(row))
+
+        details = []
+        if body.idempotency_key:
+            for u in targets:
+                uid = u["id"]
+                key = f"admin_gift:{body.idempotency_key}:{uid}"
+                inserted = events.log(conn, uid, key, "admin_gift", {
+                    "by": admin["id"], "scope": body.scope,
+                    "blindbox_tickets": body.blindbox_tickets,
+                    "regular": body.regular, "prize": body.prize,
+                    "days": body.days, "day": day,
+                })
+                if not inserted:
+                    skipped.append({"user_id": uid, "reason": "已发放过（幂等重放）"})
+                    continue
+                details.append(_apply_gift(conn, uid, u, body, day, end_day, now))
+        else:
+            for u in targets:
+                details.append(_apply_gift(conn, u["id"], u, body, day, end_day, now))
+
+    delivered = len(details)
+    return {
+        "ok": True,
+        "scope": body.scope,
+        "delivered": delivered,
+        "skipped": skipped,
+        "totals": {
+            "blindbox_tickets": body.blindbox_tickets * delivered,
+            "regular": body.regular * delivered,
+            "prize": body.prize * delivered,
+            "users": delivered,
+        },
+        "details": details,
+        "days": body.days,
+        "end_day": end_day,
+    }
+
+
+def _apply_gift(conn: sqlite3.Connection, uid: str, row: dict, body: AdminGiftIn,
+                day: str, end_day: str, now: str) -> dict:
+    """单用户实际入账：盲盒券直接加，抽奖次数写入跨天赠送池。"""
+    if body.blindbox_tickets:
+        conn.execute(
+            "UPDATE users SET blindbox_tickets = blindbox_tickets + ? WHERE id = ?",
+            (body.blindbox_tickets, uid),
+        )
+    for kind, amount in (("regular", body.regular), ("prize", body.prize)):
+        if amount:
+            conn.execute(
+                "INSERT INTO relax_grant(user_id,kind,amount,used,start_day,end_day,created_at) "
+                "VALUES(?,?,?,0,?,?,?)",
+                (uid, kind, amount, day, end_day, now),
+            )
+    return {
+        "user_id": uid,
+        "username": row.get("username") or "",
+        "nickname": row.get("nickname") or "",
+        "blindbox_tickets": body.blindbox_tickets,
+        "regular": body.regular,
+        "prize": body.prize,
+    }
 
 
 @router.get("/wishes")

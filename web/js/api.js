@@ -202,6 +202,9 @@ export const adminRedeemPrize = (ledgerId) =>
 /** 管理员赠送抽奖次数（写入跨天赠送池，默认 7 天有效，用完即止）。 */
 export const adminGrantQuota = (payload) =>
   request('/relax/quota/grant', { method: 'POST', body: payload });
+/** 管理员批量赠送盲盒券 + 抽奖额度（全站正式账号或指定多选）。 */
+export const adminGift = (payload) =>
+  request('/admin/gift', { method: 'POST', body: payload });
 export const exchangePrize = (target, prizeId, keys) =>
   request('/relax/ledger/exchange', { method: 'POST', body: { target, prize_id: prizeId, keys } });
 

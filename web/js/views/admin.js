@@ -384,6 +384,126 @@ async function renderAdmin(view) {
     grantPanel.appendChild(grantResult);
     root.appendChild(grantPanel);
 
+    /* ---- 批量赠送：盲盒券 + 抽奖额度（全站 / 指定多选） ---- */
+    root.appendChild(el('div', { class: 'section-head' }, [
+      el('h3', { text: '🎁 批量赠送（盲盒券 + 抽奖额度）' }),
+      el('span', { class: 'hint', text: '全站正式账号或指定多选 · 不含访客/历史记录' }),
+    ]));
+    const bulkPanel = el('section', { class: 'panel stack', style: 'padding:13px' });
+    const registered = (users.users || []);
+    let bulkScope = 'all';
+    const bulkUserIds = new Set(
+      registered.filter((u) => String(u.username).toLowerCase() === 'sunny').map((u) => u.id),
+    );
+
+    const scopeAllBtn = el('button', { type: 'button', class: 'btn sm', text: `🌐 全站用户（${users.registered_count ?? registered.length} 人）` });
+    const scopeSelBtn = el('button', { type: 'button', class: 'btn sm ghost', text: '👥 指定用户' });
+    const bulkScopeRow = el('div', { class: 'admin-gift-scope' }, [scopeAllBtn, scopeSelBtn]);
+    const bulkUsersBox = el('div', { class: 'admin-gift-users' });
+    const bulkAllBtn = el('button', { type: 'button', class: 'btn sm ghost', text: '全选' });
+    const bulkNoneBtn = el('button', { type: 'button', class: 'btn sm ghost', text: '清空' });
+    const bulkUserList = el('div', { class: 'admin-gift-user-list' });
+
+    const userChecks = new Map();
+    registered.forEach((u) => {
+      const cb = el('input', { type: 'checkbox', ...(bulkUserIds.has(u.id) ? { checked: true } : {}) });
+      userChecks.set(u.id, cb);
+      cb.addEventListener('change', () => {
+        if (cb.checked) bulkUserIds.add(u.id); else bulkUserIds.delete(u.id);
+      });
+      bulkUserList.appendChild(el('label', { class: 'admin-gift-user' }, [
+        cb, el('span', { text: `${u.nickname || u.username} @${u.username || u.id}` }),
+      ]));
+    });
+    bulkAllBtn.addEventListener('click', () => {
+      userChecks.forEach((cb, id) => { cb.checked = true; bulkUserIds.add(id); });
+    });
+    bulkNoneBtn.addEventListener('click', () => {
+      userChecks.forEach((cb) => { cb.checked = false; });
+      bulkUserIds.clear();
+    });
+    bulkUsersBox.append(
+      el('div', { class: 'admin-gift-actions' }, [bulkAllBtn, bulkNoneBtn]),
+      bulkUserList,
+    );
+
+    function paintBulkScope() {
+      scopeAllBtn.className = `btn sm${bulkScope === 'all' ? '' : ' ghost'}`;
+      scopeSelBtn.className = `btn sm${bulkScope === 'selected' ? '' : ' ghost'}`;
+      bulkUsersBox.hidden = bulkScope !== 'selected';
+    }
+    scopeAllBtn.addEventListener('click', () => { bulkScope = 'all'; paintBulkScope(); });
+    scopeSelBtn.addEventListener('click', () => { bulkScope = 'selected'; paintBulkScope(); });
+
+    const bulkTickets = el('input', {
+      type: 'number', min: 0, max: 1000, value: '0', 'aria-label': '赠送盲盒券张数',
+      style: 'width:76px;font-size:12px;padding:8px 6px;border:1px solid #eaddc9;border-radius:9px;background:#fffdf9;color:#3b2f2a;text-align:center',
+    });
+    const bulkRegular = el('input', {
+      type: 'number', min: 0, max: 1000, value: '20', 'aria-label': '赠送普通抽奖次数',
+      style: 'width:76px;font-size:12px;padding:8px 6px;border:1px solid #eaddc9;border-radius:9px;background:#fffdf9;color:#3b2f2a;text-align:center',
+    });
+    const bulkPrize = el('input', {
+      type: 'number', min: 0, max: 1000, value: '2', 'aria-label': '赠送实体奖次数',
+      style: 'width:76px;font-size:12px;padding:8px 6px;border:1px solid #eaddc9;border-radius:9px;background:#fffdf9;color:#3b2f2a;text-align:center',
+    });
+    const bulkDays = el('input', {
+      type: 'number', min: 1, max: 90, value: '7', 'aria-label': '有效天数',
+      style: 'width:76px;font-size:12px;padding:8px 6px;border:1px solid #eaddc9;border-radius:9px;background:#fffdf9;color:#3b2f2a;text-align:center',
+    });
+    const bulkResult = el('div', { class: 'hint', style: 'min-height:16px;line-height:1.6' });
+    const bulkField = (label, input) => el('div', { class: 'row-between', style: 'gap:8px;padding:5px 0' }, [
+      el('span', { style: 'font-size:12px;color:#5c4b42', text: label }), input,
+    ]);
+
+    bulkPanel.append(
+      el('div', { style: 'font-size:12px;color:#5c4b42;padding:2px 0 6px', text: '先选赠送范围，再填三项数量，一次发给多人。' }),
+      bulkScopeRow, bulkUsersBox,
+      bulkField('盲盒券（张）', bulkTickets),
+      bulkField('普通抽奖（次）', bulkRegular),
+      bulkField('实体奖（次）', bulkPrize),
+      bulkField('有效期（天）', bulkDays),
+      el('button', {
+        class: 'btn full', style: 'margin-top:6px', text: '🎁 确认批量赠送',
+        onclick: async (e) => {
+          const btn = e.currentTarget;
+          const tickets = Number(bulkTickets.value) || 0;
+          const regular = Number(bulkRegular.value) || 0;
+          const prize = Number(bulkPrize.value) || 0;
+          const days = Number(bulkDays.value) || 7;
+          if (bulkScope === 'selected' && bulkUserIds.size < 1) { toast('请至少勾选一位用户'); return; }
+          if (!tickets && !regular && !prize) { toast('请至少填写一项赠送内容'); return; }
+          const scopeText = bulkScope === 'all'
+            ? `全站 ${users.registered_count ?? registered.length} 位用户`
+            : `指定 ${bulkUserIds.size} 位用户`;
+          if (!window.confirm(`确认向 ${scopeText} 赠送：盲盒券 ${tickets} 张、普通抽奖 ${regular} 次、实体奖 ${prize} 次（${days} 天内有效）？`)) return;
+          btn.disabled = true; btn.textContent = '发放中…';
+          try {
+            const res = await api.adminGift({
+              scope: bulkScope,
+              user_ids: bulkScope === 'selected' ? [...bulkUserIds] : [],
+              blindbox_tickets: tickets,
+              regular,
+              prize,
+              days,
+              idempotency_key: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+            });
+            toast(`已发放给 ${res.delivered} 位用户`);
+            const t = res.totals;
+            bulkResult.textContent = `✅ 已发放 ${res.delivered} 人：盲盒券共 ${t.blindbox_tickets} 张 · 普通抽奖共 ${t.regular} 次 · 实体奖共 ${t.prize} 次 · 有效期至 ${res.end_day}`
+              + (res.skipped?.length ? `\n⚠️ 跳过 ${res.skipped.length} 人：${res.skipped.map((s) => s.reason).join('、')}` : '');
+          } catch (err) {
+            toast(err.message || '发放失败');
+          } finally {
+            btn.disabled = false; btn.textContent = '🎁 确认批量赠送';
+          }
+        },
+      }),
+      bulkResult,
+    );
+    paintBulkScope();
+    root.appendChild(bulkPanel);
+
     /* ---- 许愿墙管理 ---- */
     root.appendChild(el('div', { class: 'section-head' }, [
       el('h3', { text: '许愿墙' }),
