@@ -342,9 +342,11 @@ def test_new_prize_registry_and_assets_exist():
         'p-madieer', 'p-baxi', 'p-haagen-dazs',
         'p-grape', 'p-chouju', 'p-durian', 'p-pomelo',
         'p-seaweed', 'p-biscuit', 'p-snacks',
+        'p-blueberry', 'p-cherry', 'p-sushi',
+        'p-japanese', 'p-mf-dongsi', 'p-quanjude', 'p-buffet',
     }
     assert expected_new_ids.issubset(relax.PRIZE_REGISTRY.keys())
-    assert len(relax.PRIZE_REGISTRY) == 18
+    assert len(relax.PRIZE_REGISTRY) == 25
 
     root = Path(__file__).resolve().parent.parent
     for pid, meta in relax.PRIZE_REGISTRY.items():

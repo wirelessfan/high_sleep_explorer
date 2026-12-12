@@ -395,6 +395,13 @@ PRIZE_REGISTRY = {
     "p-seaweed":     {"name": "海苔", "emoji": "🍙", "rarity": "N", "category": "零食", "image": "/assets/prizes/p-seaweed.jpg"},
     "p-biscuit":     {"name": "饼干", "emoji": "🍪", "rarity": "N", "category": "零食", "image": "/assets/prizes/p-biscuit.jpg"},
     "p-snacks":      {"name": "其他零食", "emoji": "🍿", "rarity": "N", "category": "零食", "image": "/assets/prizes/p-snacks.jpg"},
+    "p-blueberry":   {"name": "蓝莓", "emoji": "🫐", "rarity": "N", "category": "水果", "image": "/assets/prizes/p-blueberry.jpg"},
+    "p-cherry":      {"name": "车厘子", "emoji": "🍒", "rarity": "R", "category": "水果", "image": "/assets/prizes/p-cherry.jpg"},
+    "p-sushi":       {"name": "寿司拼盘", "emoji": "🍣", "rarity": "R", "category": "大餐心愿", "image": "/assets/prizes/p-sushi.jpg"},
+    "p-japanese":    {"name": "日本料理", "emoji": "🍱", "rarity": "SR", "category": "大餐心愿", "image": "/assets/prizes/p-japanese.jpg"},
+    "p-mf-dongsi":   {"name": "东四民芳", "emoji": "🥘", "rarity": "SR", "category": "大餐心愿", "image": "/assets/prizes/p-mf-dongsi.jpg"},
+    "p-quanjude":    {"name": "全聚德烤鸭", "emoji": "🦆", "rarity": "SSR", "category": "大餐心愿", "image": "/assets/prizes/p-quanjude.jpg"},
+    "p-buffet":      {"name": "豪华海鲜自助", "emoji": "🦞", "rarity": "UR", "category": "大餐心愿", "image": "/assets/prizes/p-buffet.jpg"},
 }
 
 # 合成阶梯：3 张 N 券换 1 张自选 R 券；2 张 R 券换 1 张自选 SR 券。

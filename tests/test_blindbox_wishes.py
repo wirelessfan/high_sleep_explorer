@@ -104,7 +104,7 @@ def test_blindbox_content_and_initial_state(client, clean):
     d = r.json()
 
     chars = content_loader.blindbox_characters()["characters"]
-    assert d["total"] == len(chars) == 16
+    assert d["total"] == len(chars) == 22
     assert d["tickets"] == 3, "匿名新用户默认 3 张体验券"
     assert d["unlocked"] == 0
     assert d["costs"]["single"] == 1 and d["costs"]["ten"] == 9
@@ -114,7 +114,7 @@ def test_blindbox_content_and_initial_state(client, clean):
     by_rarity = {}
     for c in chars:
         by_rarity[c["rarity"]] = by_rarity.get(c["rarity"], 0) + 1
-    assert by_rarity == {"N": 2, "R": 4, "SR": 4, "SSR": 4, "UR": 2}
+    assert by_rarity == {"N": 2, "R": 4, "SR": 6, "SSR": 6, "UR": 4}
 
 
 def test_blindbox_gallery_has_image_paths(client, auth):
@@ -489,7 +489,7 @@ def test_v7_to_v8_migration(tmp_path, monkeypatch):
 def test_svg_assets_exist(client):
     """盲盒资产必须真实存在且可访问（前端直接引用，缺一个就是破图）。"""
     chars = content_loader.blindbox_characters()["characters"]
-    assert len(chars) == 16
+    assert len(chars) == 22
     for ch in chars:
         assert ".png" in ch["image"]
     r = client.get(f"/assets/blindbox/{chars[0]['image']}")
@@ -498,10 +498,10 @@ def test_svg_assets_exist(client):
     assert client.get("/assets/blindbox/box.svg").status_code == 200
 
 
-def test_classic_eight_and_limited_eight_characters(client, clean):
-    """老 8 款经典角色全部保留，新增 8 款明星/联名/限量角色属性与图片齐全。"""
+def test_classic_eight_and_limited_fourteen_characters(client, clean):
+    """老 8 款经典角色全部保留，14 款明星/联名/限量角色属性与图片齐全。"""
     data = content_loader.blindbox_characters()
-    assert data["version"] == 3
+    assert data["version"] == 4
     chars = data["characters"]
     by_id = {c["id"]: c for c in chars}
 
@@ -512,6 +512,8 @@ def test_classic_eight_and_limited_eight_characters(client, clean):
     limited_ids = [
         "labubu-macaron-soymilk", "labubu-coca-cola", "labubu-pronounce", "labubu-mokoko",
         "labubu-chestnut-cocoa", "labubu-vans", "labubu-zimomo-angel", "labubu-mint-auction",
+        "labubu-louvre", "labubu-thai", "labubu-halloween", "labubu-sacai",
+        "labubu-mega-1000", "labubu-flip-with-me",
     ]
     assert set(by_id) == set(classic_ids + limited_ids)
     for cid in classic_ids:
@@ -525,7 +527,7 @@ def test_classic_eight_and_limited_eight_characters(client, clean):
         assert r.status_code == 200 and len(r.content) > 10000
 
     gal = client.get("/api/v1/blindbox", headers=clean).json()["gallery"]
-    assert len(gal) == 16
+    assert len(gal) == 22
     assert all(g["series"] in ("classic", "limited") and g["edition"] for g in gal)
 
 
@@ -539,7 +541,9 @@ def test_ur_duplicate_tickets_and_redeem_value(client, clean, monkeypatch):
             "SELECT id FROM users WHERE token_hash=?",
             (_auth.hash_token(clean["Authorization"][7:]),),
         ).fetchone()["id"]
-        for ch_id in ("labubu-zimomo-angel", "labubu-mint-auction"):
+        ur_ids = [c["id"] for c in content_loader.blindbox_characters()["characters"]
+                  if c["rarity"] == "UR"]
+        for ch_id in ur_ids:
             conn.execute(
                 "INSERT INTO blindbox_owned(user_id, character_id, count, first_at) VALUES (?,?,1,?)",
                 (uid, ch_id, "2026-01-01T00:00:00"),

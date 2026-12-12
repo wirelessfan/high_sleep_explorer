@@ -1,6 +1,6 @@
 {
-  "version": 3,
-  "note": "盲盒角色池：16 款 Labubu 家族角色。经典 8 款源于 MIT 许可的矢量/图像素材（xiaohe0601/leafer-labubu）按色相派生配色；新增 8 款为明星同款、大牌联名、乐园限定与拍卖孤品实物图展示。rarity 决定概率与实物面值；image 为 assets/blindbox/ 下的文件名。",
+  "version": 4,
+  "note": "盲盒角色池：22 款 Labubu 家族角色。经典 8 款源于 MIT 许可素材色相派生；其余 14 款为明星同款、大牌联名、乐园限定、拍卖孤品与高级限量实物图展示。rarity 决定概率与实物面值；image 为 assets/blindbox/ 下的文件名。",
   "source": {
     "repo": "xiaohe0601/leafer-labubu",
     "license": "MIT",
@@ -215,6 +215,84 @@
       "image": "labubu-mint-auction.png",
       "quote": "世上独一份的闪耀，来自最初那份纯粹的热爱。",
       "story": "2025 年永乐春季拍卖会上以 108 万元成交的全球唯一 131cm 薄荷色初代雕像孤品。独一无二的坚持，让你的高中探索旅程同样无可替代。"
+    },
+    {
+      "id": "labubu-louvre",
+      "name": "卢浮宫限定",
+      "en": "LABUBU × Louvre",
+      "rarity": "SR",
+      "series": "limited",
+      "edition": "巴黎卢浮宫限定",
+      "color": "#c9a227",
+      "accessory": "艺术馆金框与贝雷帽",
+      "image": "labubu-louvre.png",
+      "quote": "把世界名画装进兜里，也把好奇心带在身边。",
+      "story": "泡泡玛特与巴黎卢浮宫合作的门店限定款。金色艺术框、贝雷帽与画板元素，致敬《蒙娜丽莎》与整座艺术殿堂——只在这座世界级美术馆里才能带走它。"
+    },
+    {
+      "id": "labubu-thai",
+      "name": "泰国限定",
+      "en": "LABUBU Good Luck To You",
+      "rarity": "SR",
+      "series": "limited",
+      "edition": "泰国门店限定",
+      "color": "#e9b949",
+      "accessory": "泰式金饰与橙红缎带",
+      "image": "labubu-thai.png",
+      "quote": "好运从热带的风里吹来，一路顺到考场。",
+      "story": "2024 年泰国门店限定「Good Luck To You」系列，被泰国明星与王室带火，在泰国一经上架就被抢空。穿泰服戴金饰的小布布，把东南亚的热带好运打包寄给你。"
+    },
+    {
+      "id": "labubu-halloween",
+      "name": "南瓜怪怪",
+      "en": "Halloween Pumpkin",
+      "rarity": "SSR",
+      "series": "limited",
+      "edition": "万圣节限定",
+      "color": "#ea580c",
+      "accessory": "南瓜灯与幽灵斗篷",
+      "image": "labubu-halloween.png",
+      "quote": "怕什么黑，举起南瓜灯，你自己就是光。",
+      "story": "万圣节「怪怪狂欢节」限定款。橙色南瓜罩帽配幽灵斗篷，每年只在十月尾短暂现身——错过一次就要再等一整年。"
+    },
+    {
+      "id": "labubu-sacai",
+      "name": "sacai × SEVENTEEN",
+      "en": "sacai × SEVENTEEN",
+      "rarity": "SSR",
+      "series": "limited",
+      "edition": "潮流×偶像联名",
+      "color": "#111827",
+      "accessory": "解构剪裁外套与运动鞋",
+      "image": "labubu-sacai.png",
+      "quote": "把舞台的节奏穿在身上，每一步都是拍点。",
+      "story": "日本潮流品牌 sacai 与韩国男团 SEVENTEEN 梦幻联动推出的限量款。解构主义剪裁、拼接层次与运动鞋细节，把秀场与安可舞台同时穿在身上。"
+    },
+    {
+      "id": "labubu-mega-1000",
+      "name": "MEGA 1000%",
+      "en": "MEGA LABUBU 1000%",
+      "rarity": "UR",
+      "series": "limited",
+      "edition": "十周年殿堂大娃",
+      "color": "#7f1d1d",
+      "accessory": "1000% 巨型身躯与獠牙",
+      "image": "labubu-mega-1000.png",
+      "quote": "把热爱放大一千倍，它就成了自己的姿态。",
+      "story": "十周年 MEGA 系列 1000% 尺寸巨作，个头接近一米。同一份造型被放大千倍后，连九颗小牙都成了庄严的仪式感——潮玩藏家口中的「镇柜之宝」。"
+    },
+    {
+      "id": "labubu-flip-with-me",
+      "name": "夏日翻转布布",
+      "en": "FLIP WITH ME",
+      "rarity": "UR",
+      "series": "limited",
+      "edition": "夏日高定限量",
+      "color": "#f97316",
+      "accessory": "草帽、墨镜与冲浪板",
+      "image": "labubu-tasty.png",
+      "quote": "该出发了，把夏天翻过来，是另一面阳光。",
+      "story": "「FLIP WITH ME」夏日高定系列限量毛绒公仔。草帽、墨镜与冲浪板配齐，把整个夏天的松弛感打包给你——考完这一程，就该这样躺在沙滩上。"
     }
   ]
 }

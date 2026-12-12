@@ -163,11 +163,11 @@
     "single_cost": 1,
     "ten_cost": 9,
     "rarity": {
-      "N": 50,
-      "R": 28,
+      "N": 48,
+      "R": 27,
       "SR": 14,
-      "SSR": 6.5,
-      "UR": 1.5
+      "SSR": 8,
+      "UR": 3
     },
     "duplicate_tickets": {
       "N": 0,
@@ -195,19 +195,36 @@
       "tiers": {
         "N": {
           "name": "普通回炉盲盒",
-          "pool": { "N": 55, "SR": 27, "SSR": 14, "UR": 4 }
+          "pool": {
+            "N": 55,
+            "SR": 27,
+            "SSR": 14,
+            "UR": 4
+          }
         },
         "R": {
           "name": "R 级回炉盲盒",
-          "pool": { "R": 48, "SR": 30, "SSR": 16, "UR": 6 }
+          "pool": {
+            "R": 48,
+            "SR": 30,
+            "SSR": 16,
+            "UR": 6
+          }
         },
         "SR": {
           "name": "SR 级回炉盲盒",
-          "pool": { "SR": 60, "SSR": 30, "UR": 10 }
+          "pool": {
+            "SR": 60,
+            "SSR": 30,
+            "UR": 10
+          }
         },
         "SSR": {
           "name": "SSR 级回炉盲盒",
-          "pool": { "SSR": 75, "UR": 25 }
+          "pool": {
+            "SSR": 75,
+            "UR": 25
+          }
         }
       }
     },
