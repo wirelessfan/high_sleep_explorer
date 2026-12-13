@@ -1,0 +1,75 @@
+name: Deploy to Aliyun VPS
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  test-and-deploy:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies & run pytest
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pytest
+          pytest -q
+
+      - name: Check frontend syntax
+        run: |
+          node tools/check_frontend.mjs .
+
+      - name: Configure SSH for VPS
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_PORT: ${{ secrets.VPS_PORT }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+        run: |
+          if [ -z "$VPS_HOST" ] || [ -z "$VPS_SSH_KEY" ]; then
+            echo "::error::Missing VPS_HOST or VPS_SSH_KEY in GitHub Actions Secrets."
+            exit 1
+          fi
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          SSH_PORT="${VPS_PORT:-22}"
+          ssh-keyscan -p "$SSH_PORT" -H "$VPS_HOST" >> ~/.ssh/known_hosts
+          cat > ~/.ssh/config <<SSHCFG
+          Host aliyun
+            HostName $VPS_HOST
+            User ${VPS_USER:-root}
+            Port $SSH_PORT
+            IdentityFile ~/.ssh/id_deploy
+            StrictHostKeyChecking yes
+            ServerAliveInterval 30
+          SSHCFG
+          chmod 600 ~/.ssh/config
+
+      - name: Deploy via deploy/deploy.sh
+        env:
+          HOST: aliyun
+        run: |
+          bash deploy/deploy.sh
+
+      - name: Clean up SSH key
+        if: always()
+        run: |
+          rm -f ~/.ssh/id_deploy
