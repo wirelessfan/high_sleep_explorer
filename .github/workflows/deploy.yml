@@ -1,12 +1,3 @@
-# 使用说明：因当前 PAT 未开启 `Workflows: Read and write` 权限，
-# 本文件暂存于 deploy/ 目录。合并或同步后请将其移动到：
-#   .github/workflows/deploy.yml
-# 并在 GitHub 仓库 Settings -> Secrets and variables -> Actions 中配置：
-#   VPS_HOST     (如 123.56.217.104)
-#   VPS_USER     (如 root)
-#   VPS_PORT     (可选，默认 22)
-#   VPS_SSH_KEY  (部署专用 SSH 私钥全文)
-
 name: Deploy to Aliyun VPS
 
 on:
@@ -51,6 +42,10 @@ jobs:
           VPS_PORT: ${{ secrets.VPS_PORT }}
           VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
         run: |
+          if [ -z "$VPS_HOST" ] || [ -z "$VPS_SSH_KEY" ]; then
+            echo "::error::Missing VPS_HOST or VPS_SSH_KEY in GitHub Actions Secrets."
+            exit 1
+          fi
           mkdir -p ~/.ssh
           chmod 700 ~/.ssh
           printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/id_deploy
